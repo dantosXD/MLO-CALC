@@ -1,62 +1,350 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 
-import 'package:google_generative_ai/google_generative_ai.dart';
+import 'package:http/http.dart' as http;
 import 'package:loan_ranger/src/core/utils/type_utils.dart';
+import 'package:loan_ranger/src/features/nlp/domain/models/ai_model_config.dart';
+import 'package:loan_ranger/src/features/nlp/domain/models/ai_skill.dart';
+import 'package:uuid/uuid.dart';
 
 class NLPCalculatorService {
-  GenerativeModel? _model;
+  NLPCalculatorService({http.Client? httpClient})
+    : _httpClient = httpClient ?? http.Client(),
+      _ownsHttpClient = httpClient == null;
+
+  static const String _baseUrl =
+      'https://generativelanguage.googleapis.com/v1beta';
+  static const Uuid _uuid = Uuid();
+
+  final http.Client _httpClient;
+  final bool _ownsHttpClient;
+
+  AiModelConfig _config = const AiModelConfig();
   bool _isInitialized = false;
   String? _activeApiKey;
 
-  /// Initialize the service with Gemini API key
-  /// Users should set their API key via environment variable or settings
-  Future<void> initialize(String apiKey) async {
+  AiModelConfig get config => _config;
+  bool get isInitialized =>
+      _isInitialized && _activeApiKey != null && _activeApiKey!.isNotEmpty;
+
+  /// Update the active model and feature configuration.
+  void configure(AiModelConfig config) {
+    _config = config;
+  }
+
+  /// Initialize the service with Gemini API key and optional model config.
+  /// Users should set their API key via environment variable or settings.
+  Future<void> initialize(String apiKey, {AiModelConfig? config}) async {
+    if (config != null) {
+      _config = config;
+    }
     final normalizedKey = apiKey.trim();
     if (normalizedKey.isEmpty) {
       _isInitialized = false;
-      _model = null;
       _activeApiKey = null;
       return;
     }
 
-    if (_isInitialized && _activeApiKey == normalizedKey) {
-      return;
-    }
+    _isInitialized = true;
+    _activeApiKey = normalizedKey;
+  }
 
-    try {
-      _model = GenerativeModel(
-        model: 'gemini-2.5-flash',
-        apiKey: normalizedKey,
-      );
-      _isInitialized = true;
-      _activeApiKey = normalizedKey;
-    } catch (e) {
-      developer.log(
-        'Error initializing NLP service',
-        name: 'NLPCalculatorService',
-        error: e,
-      );
-      _isInitialized = false;
-      _activeApiKey = null;
+  void dispose() {
+    if (_ownsHttpClient) {
+      _httpClient.close();
     }
   }
 
-  bool get isInitialized => _isInitialized;
+  /// Core Gemini REST generation call supporting model selection, thinking
+  /// budget, Google Search grounding, structured JSON output, and system instructions.
+  Future<AiGenerationResponse> generateText({
+    required String prompt,
+    String? systemPrompt,
+    String? modelIdOverride,
+    double? temperatureOverride,
+    int? maxOutputTokensOverride,
+    AiThinkingLevel? thinkingLevelOverride,
+    bool? enableGoogleSearchOverride,
+    bool expectJson = false,
+    String? apiKeyOverride,
+  }) async {
+    final key = (apiKeyOverride ?? _activeApiKey)?.trim();
+    if (key == null || key.isEmpty) {
+      throw StateError('Gemini API key is not configured.');
+    }
 
-  /// Test whether a Gemini API key is valid with a minimal query
-  Future<bool> testApiKey(String apiKey) async {
+    final effectiveModel =
+        (modelIdOverride != null && modelIdOverride.trim().isNotEmpty)
+        ? modelIdOverride.trim()
+        : _config.modelId;
+    final effectiveTemp = (temperatureOverride ?? _config.temperature)
+        .clamp(0.0, 2.0)
+        .toDouble();
+    final effectiveMaxTokens =
+        (maxOutputTokensOverride ?? _config.maxOutputTokens).clamp(128, 8192);
+    final effectiveThinking = thinkingLevelOverride ?? _config.thinkingLevel;
+    // Structured JSON mode is incompatible with Google Search tool calls on many Gemini endpoints.
+    final effectiveSearch =
+        !expectJson &&
+        (enableGoogleSearchOverride ?? _config.enableGoogleSearch);
+
+    final systemParts = <String>[];
+    if (_config.globalSystemPrompt.trim().isNotEmpty) {
+      systemParts.add(_config.globalSystemPrompt.trim());
+    }
+    if (systemPrompt != null && systemPrompt.trim().isNotEmpty) {
+      systemParts.add(systemPrompt.trim());
+    }
+    final combinedSystem = systemParts.join('\n\n');
+
+    final uri = Uri.parse(
+      '$_baseUrl/models/${Uri.encodeComponent(effectiveModel)}:generateContent',
+    );
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+      'x-goog-api-key': key,
+    };
+
+    Map<String, dynamic> buildPayload({
+      required bool includeThinking,
+      required bool includeSearch,
+    }) {
+      final generationConfig = <String, dynamic>{
+        'temperature': effectiveTemp,
+        'maxOutputTokens': effectiveMaxTokens,
+      };
+      if (expectJson && _config.enableStructuredJson) {
+        generationConfig['responseMimeType'] = 'application/json';
+      }
+      if (includeThinking && effectiveThinking != AiThinkingLevel.off) {
+        generationConfig['thinkingConfig'] = {
+          'thinkingBudget': effectiveThinking.budget,
+        };
+      }
+
+      final payload = <String, dynamic>{
+        'contents': [
+          {
+            'role': 'user',
+            'parts': [
+              {'text': prompt},
+            ],
+          },
+        ],
+        'generationConfig': generationConfig,
+      };
+      if (combinedSystem.isNotEmpty) {
+        payload['systemInstruction'] = {
+          'parts': [
+            {'text': combinedSystem},
+          ],
+        };
+      }
+      if (includeSearch) {
+        payload['tools'] = [
+          {'google_search': <String, dynamic>{}},
+        ];
+      }
+      return payload;
+    }
+
+    var response = await _httpClient
+        .post(
+          uri,
+          headers: headers,
+          body: jsonEncode(
+            buildPayload(
+              includeThinking: effectiveThinking != AiThinkingLevel.off,
+              includeSearch: effectiveSearch,
+            ),
+          ),
+        )
+        .timeout(const Duration(seconds: 30));
+
+    // Retry once without optional model features if a custom/older model rejects them with HTTP 400.
+    if (response.statusCode == 400 &&
+        (effectiveThinking != AiThinkingLevel.off || effectiveSearch)) {
+      developer.log(
+        'Model $effectiveModel returned 400 with optional features; retrying plain request.',
+        name: 'NLPCalculatorService',
+      );
+      response = await _httpClient
+          .post(
+            uri,
+            headers: headers,
+            body: jsonEncode(
+              buildPayload(includeThinking: false, includeSearch: false),
+            ),
+          )
+          .timeout(const Duration(seconds: 30));
+    }
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw HttpExceptionMessage(
+        'Gemini API error (${response.statusCode}): ${response.body}',
+      );
+    }
+
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Unexpected response structure from Gemini');
+    }
+
+    final parsed = _parseGenerateResponse(decoded, effectiveModel);
+    if (parsed.text.isEmpty) {
+      throw const FormatException('Gemini returned an empty response.');
+    }
+    return parsed;
+  }
+
+  AiGenerationResponse _parseGenerateResponse(
+    Map<String, dynamic> decoded,
+    String modelId,
+  ) {
+    final candidates = decoded['candidates'];
+    final textBuffer = StringBuffer();
+    final sources = <AiGroundingSource>[];
+    final seenUris = <String>{};
+
+    if (candidates is List && candidates.isNotEmpty) {
+      final first = candidates.first;
+      if (first is Map<String, dynamic>) {
+        final content = first['content'];
+        if (content is Map<String, dynamic>) {
+          final parts = content['parts'];
+          if (parts is List) {
+            for (final part in parts) {
+              if (part is Map<String, dynamic>) {
+                // Skip internal thinking trace parts if present.
+                if (part['thought'] == true) continue;
+                final text = part['text'];
+                if (text is String && text.isNotEmpty) {
+                  if (textBuffer.isNotEmpty) textBuffer.writeln();
+                  textBuffer.write(text);
+                }
+              }
+            }
+          }
+        }
+
+        final grounding = first['groundingMetadata'];
+        if (grounding is Map<String, dynamic>) {
+          final chunks = grounding['groundingChunks'];
+          if (chunks is List) {
+            for (final chunk in chunks) {
+              if (chunk is Map<String, dynamic>) {
+                final web = chunk['web'];
+                if (web is Map<String, dynamic>) {
+                  final uri = (web['uri'] as String?)?.trim() ?? '';
+                  final title = (web['title'] as String?)?.trim() ?? uri;
+                  if (uri.isNotEmpty && seenUris.add(uri)) {
+                    sources.add(AiGroundingSource(title: title, uri: uri));
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    final usage = decoded['usageMetadata'];
+    final promptTokens = usage is Map<String, dynamic>
+        ? (usage['promptTokenCount'] as num?)?.toInt()
+        : null;
+    final outputTokens = usage is Map<String, dynamic>
+        ? (usage['candidatesTokenCount'] as num?)?.toInt()
+        : null;
+
+    return AiGenerationResponse(
+      text: textBuffer.toString().trim(),
+      modelId: modelId,
+      sources: sources,
+      usedOnlineAi: true,
+      promptTokens: promptTokens,
+      outputTokens: outputTokens,
+    );
+  }
+
+  /// Fetch Gemini models supporting `generateContent` from the Google AI API.
+  Future<List<AiModelOption>> fetchAvailableModels(String apiKey) async {
+    final normalizedKey = apiKey.trim();
+    if (normalizedKey.isEmpty) {
+      throw ArgumentError('API key is required to fetch models.');
+    }
+
+    final uri = Uri.parse('$_baseUrl/models?pageSize=100');
+    final response = await _httpClient
+        .get(uri, headers: {'x-goog-api-key': normalizedKey})
+        .timeout(const Duration(seconds: 20));
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw HttpExceptionMessage(
+        'Failed to fetch models (${response.statusCode})',
+      );
+    }
+
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      return const <AiModelOption>[];
+    }
+
+    final rawModels = decoded['models'];
+    if (rawModels is! List) {
+      return const <AiModelOption>[];
+    }
+
+    final fetched = <AiModelOption>[];
+    for (final item in rawModels) {
+      if (item is! Map<String, dynamic>) continue;
+      final fullName = (item['name'] as String?)?.trim() ?? '';
+      if (!fullName.startsWith('models/gemini')) continue;
+
+      final methods = item['supportedGenerationMethods'];
+      if (methods is! List || !methods.contains('generateContent')) {
+        continue;
+      }
+
+      final id = fullName.replaceFirst('models/', '');
+      final displayName =
+          (item['displayName'] as String?)?.trim().isNotEmpty == true
+          ? (item['displayName'] as String).trim()
+          : id;
+      final description = (item['description'] as String?)?.trim() ?? '';
+
+      fetched.add(
+        AiModelOption(
+          id: id,
+          displayName: displayName,
+          summary: description,
+          supportsThinking:
+              id.contains('2.5') ||
+              id.contains('thinking') ||
+              id.contains('pro'),
+          supportsSearchGrounding: true,
+        ),
+      );
+    }
+
+    fetched.sort((a, b) => b.id.compareTo(a.id));
+    return fetched;
+  }
+
+  /// Test whether a Gemini API key is valid with a minimal query.
+  Future<bool> testApiKey(String apiKey, {String? modelId}) async {
     final normalizedKey = apiKey.trim();
     if (normalizedKey.isEmpty) return false;
     try {
-      final testModel = GenerativeModel(
-        model: 'gemini-2.5-flash',
-        apiKey: normalizedKey,
+      final response = await generateText(
+        prompt: 'Respond with: OK',
+        apiKeyOverride: normalizedKey,
+        modelIdOverride: modelId ?? _config.modelId,
+        maxOutputTokensOverride: 16,
+        thinkingLevelOverride: AiThinkingLevel.off,
+        enableGoogleSearchOverride: false,
       );
-      final response = await testModel.generateContent([
-        Content.text('Respond with: OK'),
-      ]);
-      return response.text != null && response.text!.isNotEmpty;
+      return response.text.isNotEmpty;
     } catch (e) {
       developer.log(
         'API key validation failed',
@@ -69,7 +357,7 @@ class NLPCalculatorService {
 
   /// Process natural language query and extract loan parameters.
   /// Supports multi-turn conversational context when [previousContext] is provided.
-  /// Seamlessly falls back to local heuristic parsing if Gemini is offline or uninitialized.
+  /// Seamlessly falls back to local heuristic parsing if Gemini is offline, disabled, or uninitialized.
   Future<CalculationRequest> processQuery(
     String query, {
     CalculationRequest? previousContext,
@@ -79,7 +367,7 @@ class NLPCalculatorService {
       throw Exception('Query is empty.');
     }
 
-    if (_isInitialized && _model != null) {
+    if (_config.enableVoiceNlp && isInitialized) {
       try {
         return await _queryGemini(
           sanitizedQuery,
@@ -163,13 +451,13 @@ Return ONLY a valid JSON object with the following schema (use null if a value i
 }
 
 Examples:
-- "Payment for 350k at 5.5 percent for 30 years" 
+- "Payment for 350k at 5.5 percent for 30 years"
   -> {"action": "calculate_payment", "loanAmount": 350000, "interestRate": 5.5, "termYears": 30, "explanation": "Calculating monthly payment for a \$350,000 loan."}
-  
-- "Max loan with 100k income and 500 monthly debt" 
+
+- "Max loan with 100k income and 500 monthly debt"
   -> {"action": "calculate_max_qualifying_loan", "annualIncome": 100000, "monthlyDebt": 500, "explanation": "Calculating maximum loan amount based on your income and debts."}
-  
-- "How much house for 2500 a month at 6.5?" 
+
+- "How much house for 2500 a month at 6.5?"
   -> {"action": "calculate_loan_amount", "payment": 2500, "interestRate": 6.5, "explanation": "Calculating affordable loan amount for a \$2,500 monthly payment."}
 
 - "Amortization for 400000 loan"
@@ -180,9 +468,8 @@ Notes:
 - Return ONLY the JSON object.
 ''';
 
-    final content = [Content.text(prompt)];
-    final response = await _model!.generateContent(content);
-    final responseText = response.text?.trim() ?? '';
+    final response = await generateText(prompt: prompt, expectJson: true);
+    final responseText = response.text.trim();
 
     final RegExp jsonRegex = RegExp(r'\{[\s\S]*\}');
     final Match? match = jsonRegex.firstMatch(responseText);
@@ -198,6 +485,158 @@ Notes:
 
     final jsonData = json.decode(cleanedResponse);
     return CalculationRequest.fromJson(jsonData);
+  }
+
+  /// Runs a reusable [AiSkill] with live loan context and optional runtime overrides.
+  Future<AiSkillRunRecord> runSkill({
+    required AiSkill skill,
+    required Map<String, String> contextVariables,
+    String userInput = '',
+    String? modelIdOverride,
+    double? temperatureOverride,
+    AiThinkingLevel? thinkingLevelOverride,
+    bool? enableGoogleSearchOverride,
+  }) {
+    return runAdHocPrompt(
+      prompt: skill.promptTemplate,
+      systemPrompt: skill.systemPrompt,
+      skillName: skill.name,
+      skillId: skill.id,
+      contextVariables: contextVariables,
+      userInput: userInput,
+      modelIdOverride: modelIdOverride ?? skill.modelIdOverride,
+      temperatureOverride: temperatureOverride ?? skill.temperatureOverride,
+      thinkingLevelOverride:
+          thinkingLevelOverride ?? skill.thinkingLevelOverride,
+      enableGoogleSearchOverride:
+          enableGoogleSearchOverride ?? skill.enableGoogleSearchOverride,
+      canApplyToCalculator: skill.canApplyToCalculator,
+    );
+  }
+
+  /// Runs an ad-hoc prompt in Prompt Lab with optional overrides and offline fallback.
+  Future<AiSkillRunRecord> runAdHocPrompt({
+    required String prompt,
+    String systemPrompt = '',
+    String skillName = 'Prompt Lab',
+    String? skillId,
+    required Map<String, String> contextVariables,
+    String userInput = '',
+    String? modelIdOverride,
+    double? temperatureOverride,
+    AiThinkingLevel? thinkingLevelOverride,
+    bool? enableGoogleSearchOverride,
+    bool canApplyToCalculator = false,
+  }) async {
+    final mergedContext = <String, String>{
+      ...contextVariables,
+      if (userInput.trim().isNotEmpty ||
+          !contextVariables.containsKey('userInput'))
+        'userInput': userInput.trim().isEmpty
+            ? 'None provided'
+            : userInput.trim(),
+    };
+
+    final renderedPrompt = AiSkillContextBuilder.renderTemplate(
+      prompt,
+      mergedContext,
+    );
+    final renderedSystem = AiSkillContextBuilder.renderTemplate(
+      systemPrompt,
+      mergedContext,
+    );
+    final effectiveTemp = temperatureOverride ?? _config.temperature;
+    final effectiveThinking = thinkingLevelOverride ?? _config.thinkingLevel;
+    final effectiveSearch =
+        enableGoogleSearchOverride ?? _config.enableGoogleSearch;
+    final effectiveModel =
+        (modelIdOverride != null && modelIdOverride.trim().isNotEmpty)
+        ? modelIdOverride.trim()
+        : _config.modelId;
+
+    CalculationRequest? extracted;
+    if (canApplyToCalculator) {
+      final parseSource = userInput.trim().isNotEmpty
+          ? userInput.trim()
+          : renderedPrompt;
+      if (parseSource.isNotEmpty) {
+        try {
+          extracted = await processQuery(parseSource);
+        } catch (_) {
+          extracted = null;
+        }
+      }
+    }
+
+    if (isInitialized) {
+      try {
+        final response = await generateText(
+          prompt: renderedPrompt,
+          systemPrompt: renderedSystem,
+          modelIdOverride: effectiveModel,
+          temperatureOverride: effectiveTemp,
+          thinkingLevelOverride: effectiveThinking,
+          enableGoogleSearchOverride: effectiveSearch,
+        );
+        return AiSkillRunRecord(
+          id: _uuid.v4(),
+          skillId: skillId,
+          skillName: skillName,
+          modelId: response.modelId,
+          promptUsed: prompt,
+          systemPromptUsed: systemPrompt,
+          userInput: userInput,
+          output: response.text,
+          sources: response.sources,
+          usedOnlineAi: true,
+          worked: false,
+          timestamp: DateTime.now(),
+          extractedCalculation: extracted,
+          temperatureUsed: effectiveTemp,
+          thinkingLevelUsed: effectiveThinking,
+          googleSearchUsed: effectiveSearch,
+          canApplyToCalculator: canApplyToCalculator,
+        );
+      } catch (e) {
+        developer.log(
+          'Skill execution online call failed, falling back to local output: $e',
+          name: 'NLPCalculatorService',
+        );
+      }
+    }
+
+    final buffer = StringBuffer();
+    buffer.writeln('Offline Preview ($skillName)');
+    if (extracted != null) {
+      buffer.writeln('Detected Calculator Update: ${extracted.explanation}');
+      buffer.writeln();
+    }
+    buffer.writeln('Rendered Prompt with Live Loan Context:');
+    buffer.writeln(renderedPrompt);
+    buffer.writeln();
+    buffer.write(
+      'Tip: Configure a Gemini API key in Settings to generate live AI responses for this skill.',
+    );
+
+    return AiSkillRunRecord(
+      id: _uuid.v4(),
+      skillId: skillId,
+      skillName: skillName,
+      modelId: 'offline-local',
+      promptUsed: prompt,
+      systemPromptUsed: systemPrompt,
+      userInput: userInput,
+      output: buffer.toString().trim(),
+      sources: const <AiGroundingSource>[],
+      usedOnlineAi: false,
+      worked: false,
+      timestamp: DateTime.now(),
+      extractedCalculation: extracted,
+      temperatureUsed: effectiveTemp,
+      thinkingLevelUsed: effectiveThinking,
+      googleSearchUsed: effectiveSearch,
+      canApplyToCalculator: canApplyToCalculator,
+    );
   }
 
   /// Deterministic local heuristic parser: extracts loan parameters without API key.
@@ -391,7 +830,7 @@ Notes:
   }
 
   /// Generates a friendly, borrower-facing loan summary or pitch.
-  /// Uses Gemini if available, or a high-quality local template.
+  /// Uses Gemini if available and enabled, or a high-quality local template.
   Future<String> generateClientPitch({
     required double loanAmount,
     required double interestRate,
@@ -410,7 +849,7 @@ Notes:
               : '${downPayment.toStringAsFixed(1)}%')
         : '\$${downPayment.toStringAsFixed(0)}';
 
-    if (_isInitialized && _model != null) {
+    if (_config.enableClientPitch && isInitialized) {
       try {
         final prompt =
             '''
@@ -427,10 +866,9 @@ ${homeInsurance != null ? '- Annual Insurance: \$${homeInsurance.toStringAsFixed
 
 Keep it friendly, concise, and focused on what this means for their monthly budget and homeownership goal. Return ONLY plain text.
 ''';
-        final response = await _model!.generateContent([Content.text(prompt)]);
-        final text = response.text?.trim();
-        if (text != null && text.isNotEmpty) {
-          return text;
+        final response = await generateText(prompt: prompt);
+        if (response.text.isNotEmpty) {
+          return response.text;
         }
       } catch (e) {
         developer.log(
@@ -449,7 +887,7 @@ Keep it friendly, concise, and focused on what this means for their monthly budg
   }
 
   /// Evaluates front-end and back-end DTI and provides actionable underwriting tips.
-  /// Uses Gemini if available, or local underwriting guidelines.
+  /// Uses Gemini if available and enabled, or local underwriting guidelines.
   Future<String> generateDtiAdvice({
     required double frontEndDti,
     required double backEndDti,
@@ -457,7 +895,7 @@ Keep it friendly, concise, and focused on what this means for their monthly budg
     required double monthlyDebt,
     required double piti,
   }) async {
-    if (_isInitialized && _model != null) {
+    if (_config.enableDtiAdvice && isInitialized) {
       try {
         final prompt =
             '''
@@ -471,10 +909,9 @@ Evaluate these debt-to-income (DTI) metrics for a mortgage applicant:
 
 Provide 2-3 concise, actionable bullet points for the loan officer on whether this meets standard underwriting benchmarks (Conventional 28/36% up to 43-45%, FHA 31/43%, VA 41%) and what specific adjustments (debt payoff, down payment, co-borrower) would improve approval odds. Return plain text only.
 ''';
-        final response = await _model!.generateContent([Content.text(prompt)]);
-        final text = response.text?.trim();
-        if (text != null && text.isNotEmpty) {
-          return text;
+        final response = await generateText(prompt: prompt);
+        if (response.text.isNotEmpty) {
+          return response.text;
         }
       } catch (e) {
         developer.log(
@@ -517,7 +954,7 @@ Provide 2-3 concise, actionable bullet points for the loan officer on whether th
   }
 
   /// Analyzes discount points buy-down economics against average borrower tenure and refinancing risk.
-  /// Uses Gemini if available, or local deterministic break-even calculations.
+  /// Uses Gemini if available and enabled, or local deterministic break-even calculations.
   Future<String> generatePointsBreakEvenAdvice({
     required double loanAmount,
     required double originalRate,
@@ -526,7 +963,7 @@ Provide 2-3 concise, actionable bullet points for the loan officer on whether th
     required double monthlySavings,
     required int breakEvenMonths,
   }) async {
-    if (_isInitialized && _model != null) {
+    if (_config.enablePointsAdvice && isInitialized) {
       try {
         final prompt =
             '''
@@ -541,9 +978,8 @@ Analyze this discount points buy-down scenario for a borrower:
 
 Provide 2-3 concise, practical sentences for the loan officer to explain whether paying points makes financial sense based on borrower tenure (typical 5-7 years) and market refinancing potential. Return plain text only.
 ''';
-        final response = await _model!.generateContent([Content.text(prompt)]);
-        final text = response.text?.trim();
-        if (text != null && text.isNotEmpty) return text;
+        final response = await generateText(prompt: prompt);
+        if (response.text.isNotEmpty) return response.text;
       } catch (e) {
         developer.log('Points advice error: $e', name: 'NLPCalculatorService');
       }
@@ -561,7 +997,7 @@ Provide 2-3 concise, practical sentences for the loan officer to explain whether
   }
 
   /// Evaluates extra monthly principal and formulates encouraging payoff milestones.
-  /// Uses Gemini if available, or local mathematical summary.
+  /// Uses Gemini if available and enabled, or local mathematical summary.
   Future<String> generatePayoffMilestones({
     required double loanAmount,
     required double interestRate,
@@ -572,7 +1008,7 @@ Provide 2-3 concise, practical sentences for the loan officer to explain whether
     required double totalInterestSaved,
   }) async {
     final yearsSaved = (monthsSaved / 12).toStringAsFixed(1);
-    if (_isInitialized && _model != null) {
+    if (_config.enablePayoffMilestones && isInitialized) {
       try {
         final prompt =
             '''
@@ -586,9 +1022,8 @@ Summarize the impact of paying extra principal for a borrower:
 
 Provide 2-3 encouraging, client-friendly bullet points summarizing the financial freedom and equity acceleration gained. Return plain text only.
 ''';
-        final response = await _model!.generateContent([Content.text(prompt)]);
-        final text = response.text?.trim();
-        if (text != null && text.isNotEmpty) return text;
+        final response = await generateText(prompt: prompt);
+        if (response.text.isNotEmpty) return response.text;
       } catch (e) {
         developer.log(
           'Milestone advice error: $e',
@@ -602,7 +1037,7 @@ Provide 2-3 encouraging, client-friendly bullet points summarizing the financial
   }
 
   /// Generates a client-ready rent vs buy decision memo.
-  /// Uses Gemini if available, or local analytical comparison.
+  /// Uses Gemini if available and enabled, or local analytical comparison.
   Future<String> generateRentVsBuyMemo({
     required double homePrice,
     required double monthlyRent,
@@ -611,7 +1046,7 @@ Provide 2-3 encouraging, client-friendly bullet points summarizing the financial
     required int analysisYears,
   }) async {
     final buyFavored = netWealthDifference >= 0;
-    if (_isInitialized && _model != null) {
+    if (_config.enableRentVsBuyMemo && isInitialized) {
       try {
         final prompt =
             '''
@@ -622,9 +1057,8 @@ Write a 2-3 sentence client memo evaluating buying a \$${homePrice.toStringAsFix
 
 Explain what this means clearly for a prospective homebuyer. Return plain text only.
 ''';
-        final response = await _model!.generateContent([Content.text(prompt)]);
-        final text = response.text?.trim();
-        if (text != null && text.isNotEmpty) return text;
+        final response = await generateText(prompt: prompt);
+        if (response.text.isNotEmpty) return response.text;
       } catch (e) {
         developer.log(
           'Rent vs Buy memo error: $e',
@@ -653,6 +1087,14 @@ Explain what this means clearly for a prospective homebuyer. Return plain text o
       'How much house can I afford earning \$120,000 per year?',
     ];
   }
+}
+
+class HttpExceptionMessage implements Exception {
+  const HttpExceptionMessage(this.message);
+  final String message;
+
+  @override
+  String toString() => message;
 }
 
 class CalculationRequest {

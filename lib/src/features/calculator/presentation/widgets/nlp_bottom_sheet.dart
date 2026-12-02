@@ -11,6 +11,7 @@ import 'package:loan_ranger/src/features/calculator/application/states/loan_quot
 import 'package:loan_ranger/src/features/calculator/presentation/widgets/voice_waveform.dart';
 import 'package:loan_ranger/src/features/nlp/application/providers/nlp_settings_provider.dart';
 import 'package:loan_ranger/src/features/nlp/domain/services/nlp_calculator_service.dart';
+import 'package:loan_ranger/src/features/nlp/presentation/screens/ai_studio_screen.dart';
 import 'package:provider/provider.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 
@@ -287,6 +288,22 @@ class _NlpBottomSheetState extends State<NlpBottomSheet> {
                 ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
               ),
               const Spacer(),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                ),
+                onPressed: () {
+                  final nav = Navigator.of(context);
+                  nav.pop();
+                  nav.push(
+                    MaterialPageRoute(builder: (_) => const AiStudioScreen()),
+                  );
+                },
+                icon: const Icon(Icons.psychology_outlined, size: 16),
+                label: const Text('Skills', style: TextStyle(fontSize: 12)),
+              ),
+              const SizedBox(width: 4),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
@@ -305,7 +322,9 @@ class _NlpBottomSheetState extends State<NlpBottomSheet> {
                     ),
                     const SizedBox(width: 4),
                     Text(
-                      hasGeminiKey ? 'Gemini AI' : 'Instant Mode',
+                      hasGeminiKey
+                          ? settings.modelConfig.modelId
+                          : 'Instant Mode',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,

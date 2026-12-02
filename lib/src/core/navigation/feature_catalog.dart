@@ -6,6 +6,7 @@ import 'package:loan_ranger/src/features/calculator/presentation/screens/calcula
 import 'package:loan_ranger/src/features/history/presentation/screens/history_screen.dart';
 import 'package:loan_ranger/src/features/income/presentation/screens/income_screen.dart';
 import 'package:loan_ranger/src/features/loan_programs/presentation/screens/loan_programs_screen.dart';
+import 'package:loan_ranger/src/features/nlp/presentation/screens/ai_studio_screen.dart';
 import 'package:loan_ranger/src/features/options/presentation/screens/options_screen.dart';
 import 'package:loan_ranger/src/features/qualification/presentation/screens/qualification_screen.dart';
 import 'package:loan_ranger/src/features/refinance/presentation/screens/refinance_screen.dart';
@@ -65,6 +66,7 @@ class FeatureCatalog {
   static const String secondLienId = 'second_lien';
   static const String incomeId = 'income';
   static const String optionsId = 'options';
+  static const String aiStudioId = 'ai_studio';
 
   static final List<FeatureCatalogEntry>
   primaryFeatures = <FeatureCatalogEntry>[
@@ -125,83 +127,94 @@ class FeatureCatalog {
     ),
   ];
 
-  static final List<FeatureCatalogEntry> workspaceFeatures =
-      <FeatureCatalogEntry>[
-        ...primaryFeatures,
-        FeatureCatalogEntry(
-          id: loanProgramsId,
-          title: 'Loan Programs',
-          analyticsName: 'Loan Programs',
-          category: 'Reference',
-          description: 'Browse program guidance and preset comparisons.',
-          icon: const Icon(Icons.account_balance_outlined),
-          selectedIcon: const Icon(Icons.account_balance),
-          builder: (_) => const LoanProgramsScreen(),
-        ),
-        FeatureCatalogEntry(
-          id: rentVsBuyId,
-          title: 'Rent vs Buy',
-          analyticsName: 'Rent vs Buy',
-          category: 'Analyze',
-          description: 'Evaluate ownership costs against current rent.',
-          icon: const Icon(Icons.home_work_outlined),
-          selectedIcon: const Icon(Icons.home_work),
-          builder: (_) => const RentVsBuyScreen(),
-        ),
-        FeatureCatalogEntry(
-          id: buydownId,
-          title: 'Buydown',
-          analyticsName: 'Buydown',
-          category: 'Quote',
-          description: 'Compare 2-1, 1-0, 3-2-1 and 1-1 temporary buydowns.',
-          icon: const Icon(Icons.trending_down_outlined),
-          selectedIcon: const Icon(Icons.trending_down),
-          builder: (_) => const BuydownScreen(),
-        ),
-        FeatureCatalogEntry(
-          id: refinanceId,
-          title: 'Refinance',
-          analyticsName: 'Refinance',
-          category: 'Analyze',
-          description: 'Break-even and net tangible benefit for a refinance.',
-          icon: const Icon(Icons.autorenew_outlined),
-          selectedIcon: const Icon(Icons.autorenew),
-          builder: (_) => const RefinanceScreen(),
-        ),
-        FeatureCatalogEntry(
-          id: secondLienId,
-          title: 'Second Lien',
-          analyticsName: 'Second Lien',
-          category: 'Quote',
-          description: 'Piggyback 80-10-10 comparison and HELOC capacity.',
-          icon: const Icon(Icons.layers_outlined),
-          selectedIcon: const Icon(Icons.layers),
-          builder: (_) => const SecondLienScreen(),
-        ),
-        FeatureCatalogEntry(
-          id: incomeId,
-          title: 'Income',
-          analyticsName: 'Income',
-          category: 'Qualify',
-          description:
-              'Self-employed, variable, rental income and student loans.',
-          icon: const Icon(Icons.payments_outlined),
-          selectedIcon: const Icon(Icons.payments),
-          builder: (_) => const IncomeScreen(),
-        ),
-        FeatureCatalogEntry(
-          id: optionsId,
-          title: 'Options',
-          analyticsName: 'Options',
-          category: 'Quote',
-          description:
-              'Side-by-side loan options for a member, with a branded sheet.',
-          icon: const Icon(Icons.view_column_outlined),
-          selectedIcon: const Icon(Icons.view_column),
-          builder: (_) => const OptionsScreen(),
-          pinned: true,
-        ),
-      ];
+  static final List<FeatureCatalogEntry>
+  workspaceFeatures = <FeatureCatalogEntry>[
+    ...primaryFeatures,
+    FeatureCatalogEntry(
+      id: loanProgramsId,
+      title: 'Loan Programs',
+      analyticsName: 'Loan Programs',
+      category: 'Reference',
+      description: 'Browse program guidance and preset comparisons.',
+      icon: const Icon(Icons.account_balance_outlined),
+      selectedIcon: const Icon(Icons.account_balance),
+      builder: (_) => const LoanProgramsScreen(),
+    ),
+    FeatureCatalogEntry(
+      id: rentVsBuyId,
+      title: 'Rent vs Buy',
+      analyticsName: 'Rent vs Buy',
+      category: 'Analyze',
+      description: 'Evaluate ownership costs against current rent.',
+      icon: const Icon(Icons.home_work_outlined),
+      selectedIcon: const Icon(Icons.home_work),
+      builder: (_) => const RentVsBuyScreen(),
+    ),
+    FeatureCatalogEntry(
+      id: buydownId,
+      title: 'Buydown',
+      analyticsName: 'Buydown',
+      category: 'Quote',
+      description: 'Compare 2-1, 1-0, 3-2-1 and 1-1 temporary buydowns.',
+      icon: const Icon(Icons.trending_down_outlined),
+      selectedIcon: const Icon(Icons.trending_down),
+      builder: (_) => const BuydownScreen(),
+    ),
+    FeatureCatalogEntry(
+      id: refinanceId,
+      title: 'Refinance',
+      analyticsName: 'Refinance',
+      category: 'Analyze',
+      description: 'Break-even and net tangible benefit for a refinance.',
+      icon: const Icon(Icons.autorenew_outlined),
+      selectedIcon: const Icon(Icons.autorenew),
+      builder: (_) => const RefinanceScreen(),
+    ),
+    FeatureCatalogEntry(
+      id: secondLienId,
+      title: 'Second Lien',
+      analyticsName: 'Second Lien',
+      category: 'Quote',
+      description: 'Piggyback 80-10-10 comparison and HELOC capacity.',
+      icon: const Icon(Icons.layers_outlined),
+      selectedIcon: const Icon(Icons.layers),
+      builder: (_) => const SecondLienScreen(),
+    ),
+    FeatureCatalogEntry(
+      id: incomeId,
+      title: 'Income',
+      analyticsName: 'Income',
+      category: 'Qualify',
+      description: 'Self-employed, variable, rental income and student loans.',
+      icon: const Icon(Icons.payments_outlined),
+      selectedIcon: const Icon(Icons.payments),
+      builder: (_) => const IncomeScreen(),
+    ),
+    FeatureCatalogEntry(
+      id: optionsId,
+      title: 'Options',
+      analyticsName: 'Options',
+      category: 'Quote',
+      description:
+          'Side-by-side loan options for a member, with a branded sheet.',
+      icon: const Icon(Icons.view_column_outlined),
+      selectedIcon: const Icon(Icons.view_column),
+      builder: (_) => const OptionsScreen(),
+      pinned: true,
+    ),
+    FeatureCatalogEntry(
+      id: aiStudioId,
+      title: 'AI Studio',
+      analyticsName: 'AI Studio',
+      category: 'AI & Skills',
+      description:
+          'Run MLO agent skills, test prompts in Prompt Lab, and tune AI models.',
+      icon: const Icon(Icons.auto_awesome_outlined),
+      selectedIcon: const Icon(Icons.auto_awesome),
+      builder: (_) => const AiStudioScreen(),
+      pinned: true,
+    ),
+  ];
 
   static List<FeatureCatalogEntry> get pinnedFeatures =>
       workspaceFeatures.where((entry) => entry.pinned).toList();

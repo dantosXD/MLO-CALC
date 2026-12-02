@@ -24,6 +24,7 @@ import 'package:loan_ranger/src/features/calculator/presentation/widgets/info_di
 import 'package:loan_ranger/src/features/calculator/presentation/widgets/nlp_bottom_sheet.dart';
 import 'package:loan_ranger/src/features/comparison/application/providers/comparison_provider.dart';
 import 'package:loan_ranger/src/features/loan_programs/application/providers/loan_programs_provider.dart';
+import 'package:loan_ranger/src/features/nlp/application/providers/ai_skills_provider.dart';
 import 'package:loan_ranger/src/features/nlp/application/providers/nlp_settings_provider.dart';
 import 'package:loan_ranger/src/features/nlp/domain/services/nlp_cache_service.dart';
 import 'package:loan_ranger/src/features/nlp/domain/services/nlp_calculator_service.dart';
@@ -96,6 +97,10 @@ List<SingleChildWidget> buildAppProviders() => [
       secureStore: serviceLocator<SecureStore>(),
       preferenceStore: serviceLocator<PreferenceStore>(),
     ),
+  ),
+  ChangeNotifierProvider(
+    create: (_) =>
+        AiSkillsProvider(preferenceStore: serviceLocator<PreferenceStore>()),
   ),
   ChangeNotifierProvider(
     create: (_) => LoanProgramsProvider(
@@ -390,9 +395,20 @@ class _AppBarActions extends StatelessWidget {
               case 'rent_vs_buy':
                 onFeatureById(FeatureCatalog.rentVsBuyId);
                 break;
+              case 'ai_studio':
+                onFeatureById(FeatureCatalog.aiStudioId);
+                break;
             }
           },
           itemBuilder: (context) => [
+            const PopupMenuItem(
+              value: 'ai_studio',
+              child: ListTile(
+                leading: Icon(Icons.auto_awesome_outlined),
+                title: Text('AI Studio & Skills'),
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
             const PopupMenuItem(
               value: 'settings',
               child: ListTile(

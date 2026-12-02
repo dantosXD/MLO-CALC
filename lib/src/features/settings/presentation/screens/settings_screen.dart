@@ -3,7 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:loan_ranger/src/core/theme/theme_provider.dart';
 import 'package:loan_ranger/src/features/calculator/application/providers/calculator_provider.dart';
 import 'package:loan_ranger/src/features/calculator/application/providers/layout_preference_provider.dart';
+import 'package:loan_ranger/src/features/nlp/application/providers/ai_skills_provider.dart';
 import 'package:loan_ranger/src/features/nlp/application/providers/nlp_settings_provider.dart';
+import 'package:loan_ranger/src/features/nlp/domain/models/ai_model_config.dart';
+import 'package:loan_ranger/src/features/nlp/presentation/screens/ai_studio_screen.dart';
 import 'package:loan_ranger/src/features/settings/domain/providers/mlo_profile_provider.dart';
 import 'package:loan_ranger/src/features/updater/application/providers/update_notifier.dart';
 import 'package:loan_ranger/src/features/updater/presentation/widgets/update_dialog.dart';
@@ -748,15 +751,26 @@ class _AiVoiceSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<NlpSettingsProvider>();
+    final skillsProvider = Provider.of<AiSkillsProvider?>(
+      context,
+      listen: true,
+    );
     final hasKey = settings.hasKey;
+    final config = settings.modelConfig;
+    final currentModel = AiModelCatalog.describe(
+      config.modelId,
+      settings.availableModels,
+    );
+    final totalSkills = skillsProvider?.allSkills.length ?? 6;
+    final pinnedSkills = skillsProvider?.pinnedSkills.length ?? 3;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         const _SectionHeader(
-          'Gemini AI & Voice Assistant',
+          'Gemini AI & Agent Skills',
           subtitle:
-              'Optional. Enhances voice with conversational reasoning, client email pitches, and underwriting tips. Standard voice/math works 100% offline without a key.',
+              'Configure models, reasoning features, and reusable MLO agent skills. Standard math and local parsing work 100% offline.',
         ),
         ListTile(
           leading: Icon(
@@ -773,6 +787,211 @@ class _AiVoiceSection extends StatelessWidget {
           trailing: const Icon(Icons.chevron_right),
           onTap: () => _showApiKeySheet(context),
         ),
+        ListTile(
+          leading: const Icon(Icons.smart_toy_outlined),
+          title: const Text('AI Model'),
+          subtitle: Text('${currentModel.displayName} (${currentModel.id})'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => _showModelPickerSheet(context),
+        ),
+        ListTile(
+          leading: const Icon(Icons.psychology_alt_outlined),
+          title: const Text('AI Studio & Agent Skills'),
+          subtitle: Text(
+            '$totalSkills skills ready ($pinnedSkills pinned) • Prompt Lab',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => const AiStudioScreen())),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Reasoning / Thinking Budget',
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: AiThinkingLevel.values.map((level) {
+                  return ChoiceChip(
+                    label: Text(level.label),
+                    selected: config.thinkingLevel == level,
+                    onSelected: (_) => settings.updateModelConfig(
+                      config.copyWith(thinkingLevel: level),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
+          ),
+        ),
+        SwitchListTile(
+          secondary: const Icon(Icons.travel_explore),
+          title: const Text('Google Search Grounding'),
+          subtitle: const Text(
+            'Allow live web search citations in general AI skills and prompts',
+          ),
+          value: config.enableGoogleSearch,
+          onChanged: (value) => settings.updateModelConfig(
+            config.copyWith(enableGoogleSearch: value),
+          ),
+        ),
+        SwitchListTile(
+          secondary: const Icon(Icons.data_object),
+          title: const Text('Structured JSON Mode'),
+          subtitle: const Text(
+            'Enforce strict JSON schema for calculator parameter extraction',
+          ),
+          value: config.enableStructuredJson,
+          onChanged: (value) => settings.updateModelConfig(
+            config.copyWith(enableStructuredJson: value),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Creativity (Temperature)',
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Text(
+                    config.temperature.toStringAsFixed(1),
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
+                ],
+              ),
+              Slider(
+                min: 0.0,
+                max: 1.5,
+                divisions: 15,
+                value: config.temperature.clamp(0.0, 1.5),
+                onChanged: (value) => settings.updateModelConfig(
+                  config.copyWith(
+                    temperature: double.parse(value.toStringAsFixed(1)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Max Output Tokens',
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 6),
+              Wrap(
+                spacing: 8,
+                children: [512, 1024, 2048, 4096].map((tokens) {
+                  return ChoiceChip(
+                    label: Text('$tokens'),
+                    selected: config.maxOutputTokens == tokens,
+                    onSelected: (_) => settings.updateModelConfig(
+                      config.copyWith(maxOutputTokens: tokens),
+                    ),
+                  );
+                }).toList(),
+              ),
+            ],
+          ),
+        ),
+        ListTile(
+          leading: const Icon(Icons.edit_note_outlined),
+          title: const Text('Global System Prompt'),
+          subtitle: Text(
+            config.globalSystemPrompt.trim().isEmpty
+                ? 'Not set (default MLO persona)'
+                : config.globalSystemPrompt.trim(),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => _editGlobalPrompt(context, settings),
+        ),
+        ExpansionTile(
+          leading: const Icon(Icons.toggle_on_outlined),
+          title: const Text('Enabled AI Features'),
+          subtitle: const Text(
+            'Toggle online AI per mortgage assistant workflow',
+          ),
+          children: [
+            SwitchListTile(
+              title: const Text('Voice & Natural Language Input'),
+              value: config.enableVoiceNlp,
+              onChanged: (v) => settings.updateModelConfig(
+                config.copyWith(enableVoiceNlp: v),
+              ),
+            ),
+            SwitchListTile(
+              title: const Text('Client Quote Pitches'),
+              value: config.enableClientPitch,
+              onChanged: (v) => settings.updateModelConfig(
+                config.copyWith(enableClientPitch: v),
+              ),
+            ),
+            SwitchListTile(
+              title: const Text('DTI Underwriting Advice'),
+              value: config.enableDtiAdvice,
+              onChanged: (v) => settings.updateModelConfig(
+                config.copyWith(enableDtiAdvice: v),
+              ),
+            ),
+            SwitchListTile(
+              title: const Text('Points Break-Even Advice'),
+              value: config.enablePointsAdvice,
+              onChanged: (v) => settings.updateModelConfig(
+                config.copyWith(enablePointsAdvice: v),
+              ),
+            ),
+            SwitchListTile(
+              title: const Text('Payoff Milestones'),
+              value: config.enablePayoffMilestones,
+              onChanged: (v) => settings.updateModelConfig(
+                config.copyWith(enablePayoffMilestones: v),
+              ),
+            ),
+            SwitchListTile(
+              title: const Text('Rent vs Buy Memo'),
+              value: config.enableRentVsBuyMemo,
+              onChanged: (v) => settings.updateModelConfig(
+                config.copyWith(enableRentVsBuyMemo: v),
+              ),
+            ),
+          ],
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: () async {
+                await settings.resetModelConfig();
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text('AI model & feature settings reset'),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.restart_alt, size: 18),
+              label: const Text('Reset AI Defaults'),
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -783,6 +1002,195 @@ class _AiVoiceSection extends StatelessWidget {
       isScrollControlled: true,
       showDragHandle: true,
       builder: (ctx) => const _ApiKeySheet(),
+    );
+  }
+
+  void _showModelPickerSheet(BuildContext context) {
+    showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (ctx) => const _AiModelPickerSheet(),
+    );
+  }
+
+  Future<void> _editGlobalPrompt(
+    BuildContext context,
+    NlpSettingsProvider settings,
+  ) async {
+    final controller = TextEditingController(
+      text: settings.modelConfig.globalSystemPrompt,
+    );
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Global System Prompt'),
+        content: TextField(
+          controller: controller,
+          maxLines: 5,
+          decoration: const InputDecoration(
+            hintText:
+                'e.g. Always keep borrower quotes concise, warm, and NMLS-compliant.',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(''),
+            child: const Text('Clear'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (saved == null) return;
+    await settings.updateModelConfig(
+      settings.modelConfig.copyWith(globalSystemPrompt: saved),
+    );
+  }
+}
+
+class _AiModelPickerSheet extends StatefulWidget {
+  const _AiModelPickerSheet();
+
+  @override
+  State<_AiModelPickerSheet> createState() => _AiModelPickerSheetState();
+}
+
+class _AiModelPickerSheetState extends State<_AiModelPickerSheet> {
+  final TextEditingController _customController = TextEditingController();
+
+  @override
+  void dispose() {
+    _customController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final settings = context.watch<NlpSettingsProvider>();
+    final models = settings.availableModels;
+    final activeId = settings.modelConfig.modelId;
+
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: 20,
+          right: 20,
+          top: 8,
+          bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Select Gemini Model',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: settings.isFetchingModels
+                        ? null
+                        : () => settings.refreshAvailableModels(),
+                    icon: settings.isFetchingModels
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.refresh, size: 18),
+                    label: const Text('Fetch Models'),
+                  ),
+                ],
+              ),
+              if (settings.modelFetchError != null) ...[
+                const SizedBox(height: 6),
+                Text(
+                  settings.modelFetchError!,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).colorScheme.error,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 8),
+              for (final model in models)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    model.id == activeId
+                        ? Icons.radio_button_checked
+                        : Icons.radio_button_off,
+                    color: model.id == activeId
+                        ? Theme.of(context).colorScheme.primary
+                        : null,
+                  ),
+                  title: Text(model.displayName),
+                  subtitle: Text(
+                    [
+                      model.id,
+                      if (model.supportsThinking) 'Thinking',
+                      if (model.supportsSearchGrounding) 'Search',
+                    ].join(' • '),
+                  ),
+                  onTap: () async {
+                    final nav = Navigator.of(context);
+                    await settings.updateModelConfig(
+                      settings.modelConfig.copyWith(modelId: model.id),
+                    );
+                    if (!mounted) return;
+                    nav.pop();
+                  },
+                ),
+              const Divider(height: 20),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _customController,
+                      decoration: const InputDecoration(
+                        labelText: 'Custom Model ID',
+                        hintText: 'e.g. gemini-2.5-pro-preview',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: () async {
+                      final customId = _customController.text.trim();
+                      if (customId.isEmpty) return;
+                      final nav = Navigator.of(context);
+                      await settings.updateModelConfig(
+                        settings.modelConfig.copyWith(modelId: customId),
+                      );
+                      if (!mounted) return;
+                      nav.pop();
+                    },
+                    child: const Text('Use'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -829,8 +1237,11 @@ class _ApiKeySheetState extends State<_ApiKeySheet> {
     });
 
     try {
-      final nlpService = context.read<NlpSettingsProvider>().calculatorService;
-      final ok = await nlpService.testApiKey(key);
+      final nlpSettings = context.read<NlpSettingsProvider>();
+      final ok = await nlpSettings.calculatorService.testApiKey(
+        key,
+        modelId: nlpSettings.modelConfig.modelId,
+      );
       if (!mounted) return;
       setState(() {
         _testSuccess = ok;
