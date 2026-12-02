@@ -68,7 +68,9 @@ class _LoanProgramEditorState extends State<LoanProgramEditor> {
       text: p?.miConfig?.fundingFeePercent?.toString() ?? '',
     );
     _miCancelLtvController = TextEditingController(
-      text: p?.miConfig?.cancelationLtvThreshold?.toString() ?? '80',
+      text: p != null
+          ? (p.miConfig?.cancelationLtvThreshold?.toString() ?? '')
+          : '80',
     );
 
     _selectedType = p?.type ?? LoanProgramType.custom;
@@ -169,7 +171,9 @@ class _LoanProgramEditorState extends State<LoanProgramEditor> {
               onChanged: (value) {
                 if (value != null) {
                   setState(() => _selectedType = value);
-                  _applyTypeDefaults(value);
+                  if (!isEditing) {
+                    _applyTypeDefaults(value);
+                  }
                 }
               },
             ),
@@ -292,7 +296,9 @@ class _LoanProgramEditorState extends State<LoanProgramEditor> {
               const SizedBox(height: 12),
               SwitchListTile(
                 title: const Text('Auto-calculate MI'),
-                subtitle: const Text('Calculate based on LTV and credit'),
+                subtitle: const Text(
+                  'Use schedule tiers for default rates; edited MI/fee rates always apply',
+                ),
                 value: _autoCalculateMi,
                 onChanged: (value) => setState(() => _autoCalculateMi = value),
               ),
@@ -362,11 +368,42 @@ class _LoanProgramEditorState extends State<LoanProgramEditor> {
               ),
             ],
 
+            if (isEditing && widget.program!.isBuiltIn) ...[
+              const SizedBox(height: 24),
+              OutlinedButton.icon(
+                onPressed: _resetFormToBuiltInDefaults,
+                icon: const Icon(Icons.restore),
+                label: const Text('Reset Form to Default Figures'),
+              ),
+            ],
+
             const SizedBox(height: 40),
           ],
         ),
       ),
     );
+  }
+
+  void _resetFormToBuiltInDefaults() {
+    final def = DefaultLoanPrograms.findDefaultById(widget.program!.id);
+    if (def == null) return;
+    _nameController.text = def.name;
+    _descriptionController.text = def.description;
+    _housingRatioController.text = def.housingRatio.toString();
+    _debtRatioController.text = def.debtRatio.toString();
+    _minDownPaymentController.text = def.minDownPaymentPercent.toString();
+    _maxLoanAmountController.text = def.maxLoanAmount?.toString() ?? '';
+    _upfrontMiController.text = def.miConfig?.upfrontPercent?.toString() ?? '';
+    _annualMiController.text = def.miConfig?.annualPercent?.toString() ?? '';
+    _fundingFeeController.text =
+        def.miConfig?.fundingFeePercent?.toString() ?? '';
+    _miCancelLtvController.text =
+        def.miConfig?.cancelationLtvThreshold?.toString() ?? '';
+    setState(() {
+      _selectedType = def.type;
+      _hasMiConfig = def.miConfig != null;
+      _autoCalculateMi = def.miConfig?.autoCalculate ?? true;
+    });
   }
 
   String? _optionalPercentValidator(String? v) {

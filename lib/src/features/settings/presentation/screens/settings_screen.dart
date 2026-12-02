@@ -1124,7 +1124,10 @@ class _UpdateSection extends StatelessWidget {
                     )
                   : hasUpdate
                   ? FilledButton(
-                      onPressed: () => UpdateDialog.showIfNeeded(context),
+                      onPressed: () {
+                        notifier.resetDialogDismissed();
+                        UpdateDialog.showIfNeeded(context);
+                      },
                       child: const Text('Install'),
                     )
                   : OutlinedButton(

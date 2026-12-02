@@ -36,7 +36,9 @@ class ReportService {
           brand == null
               ? _buildHeader(clientName, mloProfile)
               : buildBrandHeader(brand, title: 'Mortgage Loan Summary'),
-          if (brand != null && clientName != null && clientName.trim().isNotEmpty)
+          if (brand != null &&
+              clientName != null &&
+              clientName.trim().isNotEmpty)
             pw.Text('Prepared for: $clientName'),
           pw.SizedBox(height: 20),
           _buildLoanSummary(provider),

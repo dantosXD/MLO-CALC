@@ -4,6 +4,7 @@ import 'package:loan_ranger/src/core/math/government_fees.dart';
 import 'package:loan_ranger/src/core/models/calculation_history.dart';
 import 'package:loan_ranger/src/core/persistence/preference_store.dart';
 import 'package:loan_ranger/src/features/calculator/application/providers/calculator_provider.dart';
+import 'package:loan_ranger/src/features/loan_programs/application/providers/loan_programs_provider.dart';
 import 'package:loan_ranger/src/features/loan_programs/domain/services/program_cost_service.dart';
 import 'package:loan_ranger/src/features/options/application/rate_sheet_store.dart';
 import 'package:loan_ranger/src/features/options/domain/models/loan_option.dart';
@@ -192,9 +193,12 @@ class _OptionsScreenState extends State<OptionsScreen> {
   @override
   Widget build(BuildContext context) {
     final calc = Provider.of<CalculatorProvider?>(context, listen: false);
+    final loanPrograms = Provider.of<LoanProgramsProvider?>(
+      context,
+    )?.allPrograms;
     final member = _member;
     final options = member.price > 0
-        ? const OptionsBuilder().build(member, _rates)
+        ? const OptionsBuilder().build(member, _rates, programs: loanPrograms)
         : const <LoanOption>[];
     _selected.retainAll(options.map((o) => o.id));
     final chosen = options.where((o) => _selected.contains(o.id)).toList();

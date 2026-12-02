@@ -36,7 +36,14 @@ class LoanProgramsScreen extends StatelessWidget {
             children: [
               // Selected Program Card
               if (provider.selectedProgram != null) ...[
-                _SelectedProgramCard(program: provider.selectedProgram!),
+                _SelectedProgramCard(
+                  program: provider.selectedProgram!,
+                  isModified: provider.isBuiltInModified(
+                    provider.selectedProgram!.id,
+                  ),
+                  onEdit: () =>
+                      _showProgramEditor(context, provider.selectedProgram!),
+                ),
                 const SizedBox(height: 24),
               ],
 
@@ -52,10 +59,14 @@ class LoanProgramsScreen extends StatelessWidget {
                 (p) => _ProgramCard(
                   program: p,
                   isSelected: p.id == provider.selectedProgram?.id,
+                  isModified: provider.isBuiltInModified(p.id),
                   onSelect: () => _selectProgram(context, provider, p),
                   onUse: () => _useInCalculator(context, provider, p),
                   onDuplicate: () => _duplicateProgram(context, provider, p),
-                  onEdit: null, // Can't edit built-in
+                  onEdit: () => _showProgramEditor(context, p),
+                  onReset: provider.isBuiltInModified(p.id)
+                      ? () => _resetProgram(context, provider, p)
+                      : null,
                   onDelete: null, // Can't delete built-in
                 ),
               ),
@@ -169,6 +180,41 @@ class LoanProgramsScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _resetProgram(
+    BuildContext context,
+    LoanProgramsProvider provider,
+    LoanProgram program,
+  ) async {
+    final wasSelected = provider.selectedProgram?.id == program.id;
+    final ratiosProvider = Provider.of<QualifyingRatiosProvider?>(
+      context,
+      listen: false,
+    );
+    final calcProvider = Provider.of<CalculatorProvider?>(
+      context,
+      listen: false,
+    );
+    try {
+      final restored = await provider.resetBuiltInProgram(program.id);
+      if (wasSelected) {
+        final ratio = restored.toQualifyingRatio();
+        await ratiosProvider?.selectRatio(ratio);
+        calcProvider?.setQualRatio1(ratio);
+      }
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Reset "${restored.name}" to defaults')),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not reset program: $e')));
+      }
+    }
+  }
+
   Future<void> _deleteProgram(
     BuildContext context,
     LoanProgramsProvider provider,
@@ -225,12 +271,19 @@ class LoanProgramsScreen extends StatelessWidget {
 
 class _SelectedProgramCard extends StatelessWidget {
   final LoanProgram program;
+  final bool isModified;
+  final VoidCallback onEdit;
 
-  const _SelectedProgramCard({required this.program});
+  const _SelectedProgramCard({
+    required this.program,
+    required this.isModified,
+    required this.onEdit,
+  });
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final mi = program.miConfig;
     return Card(
       color: theme.colorScheme.primaryContainer,
       child: Padding(
@@ -245,11 +298,21 @@ class _SelectedProgramCard extends StatelessWidget {
                   color: theme.colorScheme.onPrimaryContainer,
                 ),
                 const SizedBox(width: 8),
-                Text(
-                  'Active Program',
-                  style: theme.textTheme.labelLarge?.copyWith(
+                Expanded(
+                  child: Text(
+                    isModified ? 'Active Program (Edited)' : 'Active Program',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: theme.colorScheme.onPrimaryContainer,
+                    ),
+                  ),
+                ),
+                IconButton(
+                  icon: Icon(
+                    Icons.edit,
                     color: theme.colorScheme.onPrimaryContainer,
                   ),
+                  tooltip: 'Edit Program Figures',
+                  onPressed: onEdit,
                 ),
               ],
             ),
@@ -289,6 +352,30 @@ class _SelectedProgramCard extends StatelessWidget {
                   _InfoChip(
                     label: 'Max Loan',
                     value: '\$${_formatNumber(program.maxLoanAmount!)}',
+                  ),
+                if (mi?.upfrontPercent != null)
+                  _InfoChip(
+                    label: 'Upfront MI',
+                    value: CurrencyFormatter.formatPercent(
+                      mi!.upfrontPercent!,
+                      decimals: 2,
+                    ),
+                  ),
+                if (mi?.annualPercent != null)
+                  _InfoChip(
+                    label: 'Annual MI',
+                    value: CurrencyFormatter.formatPercent(
+                      mi!.annualPercent!,
+                      decimals: 2,
+                    ),
+                  ),
+                if (mi?.fundingFeePercent != null)
+                  _InfoChip(
+                    label: 'Funding Fee',
+                    value: CurrencyFormatter.formatPercent(
+                      mi!.fundingFeePercent!,
+                      decimals: 2,
+                    ),
                   ),
               ],
             ),
@@ -341,21 +428,62 @@ class _InfoChip extends StatelessWidget {
 class _ProgramCard extends StatelessWidget {
   final LoanProgram program;
   final bool isSelected;
+  final bool isModified;
   final VoidCallback onSelect;
   final VoidCallback onUse;
   final VoidCallback? onDuplicate;
   final VoidCallback? onEdit;
+  final VoidCallback? onReset;
   final VoidCallback? onDelete;
 
   const _ProgramCard({
     required this.program,
     required this.isSelected,
+    this.isModified = false,
     required this.onSelect,
     required this.onUse,
     this.onDuplicate,
     this.onEdit,
+    this.onReset,
     this.onDelete,
   });
+
+  String _subtitleText() {
+    final housing = program.housingRatio <= 0
+        ? 'N/A'
+        : CurrencyFormatter.formatPercent(program.housingRatio, decimals: 2);
+    final debt = program.debtRatio <= 0
+        ? 'N/A'
+        : CurrencyFormatter.formatPercent(program.debtRatio, decimals: 2);
+    final parts = <String>[
+      'DTI: $housing/$debt',
+      'Min Down: ${CurrencyFormatter.formatPercent(program.minDownPaymentPercent, decimals: 2)}',
+    ];
+    if (program.maxLoanAmount != null) {
+      parts.add(
+        'Max: ${_SelectedProgramCard._formatNumber(program.maxLoanAmount!)}',
+      );
+    }
+    final mi = program.miConfig;
+    if (mi != null) {
+      if (mi.upfrontPercent != null && mi.upfrontPercent! > 0) {
+        parts.add(
+          'UF: ${CurrencyFormatter.formatPercent(mi.upfrontPercent!, decimals: 2)}',
+        );
+      }
+      if (mi.annualPercent != null && mi.annualPercent! > 0) {
+        parts.add(
+          'MI: ${CurrencyFormatter.formatPercent(mi.annualPercent!, decimals: 2)}',
+        );
+      }
+      if (mi.fundingFeePercent != null && mi.fundingFeePercent! > 0) {
+        parts.add(
+          'FF: ${CurrencyFormatter.formatPercent(mi.fundingFeePercent!, decimals: 2)}',
+        );
+      }
+    }
+    return parts.join(' • ');
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -414,6 +542,25 @@ class _ProgramCard extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
+                        if (isModified)
+                          Container(
+                            margin: const EdgeInsets.only(right: 6),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.secondaryContainer,
+                              borderRadius: BorderRadius.circular(6),
+                            ),
+                            child: Text(
+                              'Edited',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: theme.colorScheme.onSecondaryContainer,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
                         if (isSelected)
                           Icon(
                             Icons.check_circle,
@@ -424,7 +571,7 @@ class _ProgramCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'DTI: ${CurrencyFormatter.formatPercent(program.housingRatio, decimals: 2)}/${CurrencyFormatter.formatPercent(program.debtRatio, decimals: 2)} • Min Down: ${CurrencyFormatter.formatPercent(program.minDownPaymentPercent, decimals: 2)}',
+                      _subtitleText(),
                       style: theme.textTheme.bodySmall,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
@@ -443,11 +590,14 @@ class _ProgramCard extends StatelessWidget {
                     case 'use':
                       onUse();
                       break;
-                    case 'duplicate':
-                      onDuplicate?.call();
-                      break;
                     case 'edit':
                       onEdit?.call();
+                      break;
+                    case 'reset':
+                      onReset?.call();
+                      break;
+                    case 'duplicate':
+                      onDuplicate?.call();
                       break;
                     case 'delete':
                       onDelete?.call();
@@ -471,14 +621,6 @@ class _ProgramCard extends StatelessWidget {
                       contentPadding: EdgeInsets.zero,
                     ),
                   ),
-                  const PopupMenuItem(
-                    value: 'duplicate',
-                    child: ListTile(
-                      leading: Icon(Icons.copy),
-                      title: Text('Duplicate'),
-                      contentPadding: EdgeInsets.zero,
-                    ),
-                  ),
                   if (onEdit != null)
                     const PopupMenuItem(
                       value: 'edit',
@@ -488,6 +630,23 @@ class _ProgramCard extends StatelessWidget {
                         contentPadding: EdgeInsets.zero,
                       ),
                     ),
+                  if (onReset != null)
+                    const PopupMenuItem(
+                      value: 'reset',
+                      child: ListTile(
+                        leading: Icon(Icons.restore),
+                        title: Text('Reset to Default'),
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    ),
+                  const PopupMenuItem(
+                    value: 'duplicate',
+                    child: ListTile(
+                      leading: Icon(Icons.copy),
+                      title: Text('Duplicate'),
+                      contentPadding: EdgeInsets.zero,
+                    ),
+                  ),
                   if (onDelete != null)
                     PopupMenuItem(
                       value: 'delete',

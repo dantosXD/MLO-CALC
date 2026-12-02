@@ -28,11 +28,10 @@ class UpdateService {
   final Future<String> Function()? _currentVersionProvider;
 
   static bool isNewer(String remoteTag, String current) {
-    final remote = remoteTag.startsWith('v')
-        ? remoteTag.substring(1)
-        : remoteTag;
+    final remote = remoteTag.trim().replaceFirst(RegExp(r'^[vV]'), '');
+    final local = current.trim().replaceFirst(RegExp(r'^[vV]'), '');
     final r = _parseSemver(remote);
-    final c = _parseSemver(current);
+    final c = _parseSemver(local);
     for (var i = 0; i < 3; i++) {
       if (r[i] > c[i]) return true;
       if (r[i] < c[i]) return false;
@@ -74,7 +73,7 @@ class UpdateService {
 
       final data = jsonDecode(response.body) as Map<String, dynamic>;
       final tag = data['tag_name'] as String? ?? '';
-      final version = tag.startsWith('v') ? tag.substring(1) : tag;
+      final version = tag.trim().replaceFirst(RegExp(r'^[vV]'), '');
 
       var current = _currentVersion;
       if (_currentVersionProvider != null) {
@@ -97,8 +96,11 @@ class UpdateService {
 
       final assets = (data['assets'] as List<dynamic>? ?? []);
       final apkAsset = assets
-          .cast<Map<String, dynamic>>()
-          .where((a) => (a['name'] as String).endsWith('.apk'))
+          .whereType<Map<String, dynamic>>()
+          .where(
+            (a) =>
+                ((a['name'] as String?) ?? '').toLowerCase().endsWith('.apk'),
+          )
           .firstOrNull;
 
       return UpdateCheckResult.available(

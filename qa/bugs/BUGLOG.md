@@ -185,7 +185,7 @@ Observation (unchanged): Min Income overwrites the user's Annual Income field wi
 | ID | Title | Sev | Status |
 |----|-------|-----|--------|
 | B23 | Balloon calculator accepts a balloon year beyond the loan term (40 yrs on a 30-yr loan → "$0.00 after 40 years") | P3 | ✅ FIXED (`b23_balloon_years_test`) |
-| B24 | Conforming/FHA limits are 2024 values (`ConformingLoanLimits`: $766,550 / $1,149,825; Loan Programs shows "Max Loan $767K") while the app date is 2026 | P2 | ⚠️ NOT CHANGED — regulatory numbers; needs confirmed current FHFA/HUD figures from the owner |
+| B24 | Conforming/FHA limits are 2024 values (`ConformingLoanLimits`: $766,550 / $1,149,825; Loan Programs shows "Max Loan $767K") while the app date is 2026 | P2 | ✅ RESOLVED (2026 `LoanLimits2026` + editable built-in/custom loan program figures) |
 
 Live-verified OK: balloon balance 7 yrs = $325,499.05 (hand calc ≈ $325.5k ✓); ARM wizard payment $2,484.92 on
 $450k/5.25%/30y ✓ and schedule renders; History lists the calculation with correct summary; Loan Programs list +
@@ -279,6 +279,14 @@ Baseline: `flutter analyze` = 0 issues; `flutter test --exclude-tags golden` = *
 - `flutter test test/golden/comparison_screen_golden_test.dart`: **1/1 pass**.
 - `flutter build web --release` + `node tool/browser_smoke/release_smoke.cjs`: **10/10 steps pass** (`load shell`, `assert shell controls`, `qualification empty-name validation`, `workspace dashboard return`, `loan programs route`, `rent vs buy fractional term`, `share quote dialog`, `voice text bottom sheet offline NLP`, `analysis and arm wizard`, `utility dialogs and settings persistence` with synthetic `Alex Rivera` / `1234567` / `Horizon Home Lending` persisted across reload).
 
-### Owner Sign-Off Required (Unchanged by Policy)
-- **B24 — Regulatory / Program Constants (`enhanced_validators.dart`, `loan_program.dart`)**: Conforming/FHA loan limits (2024 FHFA `$766,550` / `$1,149,825`) and default 0.85% FHA MIP rate were left untouched and require owner confirmation of current FHFA/HUD figures before updating.
-- **Dead / Unreferenced Files**: `lib/src/features/calculator/presentation/widgets/nlp_dialog.dart` and `lib/src/features/calculator/presentation/screens/calculator_layout_preview_screen.dart` were left intact pending owner sign-off to delete or re-wire.
+### Merged Release & Editable Loan Programs Verification (Post-`origin/main` Merge)
+- **B24 Resolved**: Merged `origin/main` 2026 conforming/FHA limits (`LoanLimits2026`: `$832,750` conforming, `$541,287` FHA floor, `$1,249,125` ceiling) and `0.55%` FHA annual MIP, and made **every built-in & custom loan program** (`FHA 30-Year`, `Conventional`, `VA`, `USDA`, `Jumbo`, `Non-QM`, `Custom`) directly editable with persistent overrides, per-program `Reset to Default`, and full propagation into `ProgramCostService`, `CalculatorProvider.applyLoanProgram`, `Qualification`, and `OptionsBuilder`.
+- **Updater Hardening**: Fixed Settings `"Install"` and `UpdateBanner` `"Install"` to reopen `UpdateDialog`; `UpdateDialog` displays `'Permission Needed'` when Android unknown-app-sources permission is required; `UpdateService` handles `v`/`V` tags case-insensitively and guards null asset names.
+- `dart format --output=none --set-exit-if-changed lib test`: 212 files checked, 0 changed (exit 0).
+- `flutter analyze`: `No issues found!`.
+- `flutter test --exclude-tags=golden`: **498/498 pass** (including `test/unit/editable_loan_programs_test.dart`, `test/features/updater/update_service_test.dart`, and `test/features/updater/update_dialog_test.dart`).
+- `flutter test --tags=golden`: **1/1 pass**.
+- `dart run tool/benchmarks/amortization_benchmark.dart`: exit 0 (`Amortization schedule: 1 ms`, `ARM schedule: 5 ms`).
+
+### Owner Sign-Off Notes
+- **Dead / Unreferenced Files**: `lib/src/features/calculator/presentation/widgets/nlp_dialog.dart` and `lib/src/features/calculator/presentation/screens/calculator_layout_preview_screen.dart` remain untouched pending owner decision to delete or re-wire.

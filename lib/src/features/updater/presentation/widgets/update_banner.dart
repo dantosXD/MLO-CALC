@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../application/providers/update_notifier.dart';
+import 'update_dialog.dart';
 
 class UpdateBanner extends StatelessWidget {
   const UpdateBanner({super.key, required this.child});
@@ -50,7 +51,10 @@ class UpdateBanner extends StatelessWidget {
                           child: const Text('Dismiss'),
                         ),
                         TextButton(
-                          onPressed: notifier.install,
+                          onPressed: () {
+                            notifier.resetDialogDismissed();
+                            UpdateDialog.showIfNeeded(context);
+                          },
                           child: const Text('Install'),
                         ),
                       ],

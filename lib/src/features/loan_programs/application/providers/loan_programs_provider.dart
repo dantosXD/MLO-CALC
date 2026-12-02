@@ -6,11 +6,13 @@ import '../../domain/models/loan_program.dart';
 
 class LoanProgramsProvider with ChangeNotifier {
   static const String _storageKey = 'loan_programs_custom';
+  static const String _overridesKey = 'loan_programs_builtin_overrides';
   static const String _selectedKey = 'loan_program_selected';
 
   final Uuid _uuid = const Uuid();
   final PreferenceStore _preferences;
 
+  Map<String, LoanProgram> _builtInOverrides = {};
   List<LoanProgram> _customPrograms = [];
   LoanProgram? _selectedProgram;
   bool _isLoading = true;
@@ -19,16 +21,26 @@ class LoanProgramsProvider with ChangeNotifier {
     : _preferences = preferenceStore;
 
   /// All available programs (built-in + custom)
-  List<LoanProgram> get allPrograms => [
-    ...DefaultLoanPrograms.programs,
-    ..._customPrograms,
-  ];
+  List<LoanProgram> get allPrograms => [...builtInPrograms, ..._customPrograms];
 
-  /// Only built-in programs
-  List<LoanProgram> get builtInPrograms => DefaultLoanPrograms.programs;
+  /// Only built-in programs (with user customizations applied)
+  List<LoanProgram> get builtInPrograms => DefaultLoanPrograms.programs
+      .map((p) => _builtInOverrides[p.id] ?? p)
+      .toList();
 
   /// Only custom programs
   List<LoanProgram> get customPrograms => _customPrograms;
+
+  /// Whether a built-in program has user-modified figures
+  bool isBuiltInModified(String id) => _builtInOverrides.containsKey(id);
+
+  /// Look up a program by [id] across built-in and custom programs
+  LoanProgram? getById(String id) {
+    for (final p in allPrograms) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
 
   /// Currently selected program
   LoanProgram? get selectedProgram => _selectedProgram;
@@ -40,6 +52,48 @@ class LoanProgramsProvider with ChangeNotifier {
   Future<void> load() async {
     try {
       await _preferences.load();
+
+      final overridesJson = _preferences.getString(_overridesKey);
+      if (overridesJson != null) {
+        final decodedOverrides = jsonDecode(overridesJson);
+        final parsedOverrides = <String, LoanProgram>{};
+        if (decodedOverrides is List) {
+          for (final item in decodedOverrides) {
+            if (item is Map<String, dynamic>) {
+              try {
+                final program = LoanProgram.fromJson(item);
+                if (DefaultLoanPrograms.findDefaultById(program.id) != null) {
+                  parsedOverrides[program.id] = program.copyWith(
+                    isBuiltIn: true,
+                    updatedAt: program.updatedAt,
+                  );
+                }
+              } catch (e) {
+                debugPrint('Skipping corrupt built-in program override: $e');
+              }
+            }
+          }
+        } else if (decodedOverrides is Map<String, dynamic>) {
+          for (final entry in decodedOverrides.entries) {
+            if (entry.value is Map<String, dynamic>) {
+              try {
+                final program = LoanProgram.fromJson(
+                  entry.value as Map<String, dynamic>,
+                );
+                if (DefaultLoanPrograms.findDefaultById(program.id) != null) {
+                  parsedOverrides[program.id] = program.copyWith(
+                    isBuiltIn: true,
+                    updatedAt: program.updatedAt,
+                  );
+                }
+              } catch (e) {
+                debugPrint('Skipping corrupt built-in program override: $e');
+              }
+            }
+          }
+        }
+        _builtInOverrides = parsedOverrides;
+      }
 
       final customJson = _preferences.getString(_storageKey);
       if (customJson != null) {
@@ -63,18 +117,31 @@ class LoanProgramsProvider with ChangeNotifier {
       if (selectedId != null) {
         _selectedProgram = allPrograms.firstWhere(
           (p) => p.id == selectedId,
-          orElse: () => DefaultLoanPrograms.programs.first,
+          orElse: () => builtInPrograms.first,
         );
       } else {
-        _selectedProgram = DefaultLoanPrograms.programs.first;
+        _selectedProgram = builtInPrograms.first;
       }
     } catch (e) {
       debugPrint('Error loading loan programs: $e');
-      _selectedProgram ??= DefaultLoanPrograms.programs.first;
+      _selectedProgram ??= builtInPrograms.first;
     } finally {
-      _selectedProgram ??= DefaultLoanPrograms.programs.first;
+      _selectedProgram ??= builtInPrograms.first;
       _isLoading = false;
       notifyListeners();
+    }
+  }
+
+  /// Save built-in program overrides to storage
+  Future<void> _saveBuiltInOverrides() async {
+    try {
+      await _preferences.load();
+      final json = jsonEncode(
+        _builtInOverrides.values.map((p) => p.toJson()).toList(),
+      );
+      await _preferences.setString(_overridesKey, json);
+    } catch (e) {
+      debugPrint('Error saving built-in program overrides: $e');
     }
   }
 
@@ -160,11 +227,25 @@ class LoanProgramsProvider with ChangeNotifier {
     return program;
   }
 
-  /// Update an existing custom program
+  /// Update an existing program (built-in override or custom)
   Future<void> updateProgram(LoanProgram program) async {
+    if (DefaultLoanPrograms.findDefaultById(program.id) != null) {
+      final updated = program.copyWith(
+        isBuiltIn: true,
+        updatedAt: DateTime.now(),
+      );
+      _builtInOverrides[program.id] = updated;
+      if (_selectedProgram?.id == program.id) {
+        _selectedProgram = updated;
+      }
+      await _saveBuiltInOverrides();
+      notifyListeners();
+      return;
+    }
+
     final index = _customPrograms.indexWhere((p) => p.id == program.id);
     if (index == -1) {
-      throw Exception('Cannot update built-in or non-existent program');
+      throw Exception('Program not found');
     }
 
     _customPrograms[index] = program.copyWith(updatedAt: DateTime.now());
@@ -178,8 +259,41 @@ class LoanProgramsProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  /// Reset a built-in program back to factory defaults
+  Future<LoanProgram> resetBuiltInProgram(String id) async {
+    final defaultProgram = DefaultLoanPrograms.findDefaultById(id);
+    if (defaultProgram == null) {
+      throw Exception('Built-in program "$id" not found');
+    }
+
+    _builtInOverrides.remove(id);
+    if (_selectedProgram?.id == id) {
+      _selectedProgram = defaultProgram;
+    }
+    await _saveBuiltInOverrides();
+    notifyListeners();
+    return defaultProgram;
+  }
+
+  /// Reset all built-in program overrides back to factory defaults
+  Future<void> resetAllBuiltInPrograms() async {
+    _builtInOverrides.clear();
+    if (_selectedProgram != null) {
+      final def = DefaultLoanPrograms.findDefaultById(_selectedProgram!.id);
+      if (def != null) {
+        _selectedProgram = def;
+      }
+    }
+    await _saveBuiltInOverrides();
+    notifyListeners();
+  }
+
   /// Delete a custom program
   Future<void> deleteProgram(String id) async {
+    if (DefaultLoanPrograms.findDefaultById(id) != null) {
+      throw Exception('Cannot delete built-in programs');
+    }
+
     final program = _customPrograms.firstWhere(
       (p) => p.id == id,
       orElse: () => throw Exception('Program not found'),
@@ -193,7 +307,7 @@ class LoanProgramsProvider with ChangeNotifier {
 
     // If deleted program was selected, select first built-in
     if (_selectedProgram?.id == id) {
-      _selectedProgram = DefaultLoanPrograms.programs.first;
+      _selectedProgram = builtInPrograms.first;
       await _saveSelectedProgram();
     }
 

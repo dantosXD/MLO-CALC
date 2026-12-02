@@ -20,8 +20,10 @@ void main() {
       expect(UpdateService.isNewer('0.9.0', '1.0.0'), isFalse);
     });
 
-    test('strips leading v from remote version', () {
+    test('strips leading v/V from remote and current versions', () {
       expect(UpdateService.isNewer('v1.1.0', '1.0.0'), isTrue);
+      expect(UpdateService.isNewer('V1.0.67', '1.0.66'), isTrue);
+      expect(UpdateService.isNewer('v1.0.67', '1.0.1'), isTrue);
     });
 
     test('handles patch version bump', () {
@@ -134,6 +136,34 @@ void main() {
       final result = await service.checkForUpdate();
       expect(result, isA<UpdateAvailableResult>());
       expect((result as UpdateAvailableResult).info.apkDownloadUrl, isNull);
+    });
+
+    test('checkForUpdate tolerates assets with null name', () async {
+      final client = MockClient((request) async {
+        return http.Response(
+          jsonEncode({
+            'tag_name': 'V1.0.67',
+            'body': 'Release',
+            'assets': [
+              {'name': null, 'browser_download_url': 'https://example.com/x'},
+              {
+                'name': 'app-release.APK',
+                'browser_download_url': 'https://example.com/app.apk',
+              },
+            ],
+          }),
+          200,
+        );
+      });
+      final service = UpdateService(
+        httpClient: client,
+        currentVersion: '1.0.66',
+      );
+      final result = await service.checkForUpdate();
+      expect(result, isA<UpdateAvailableResult>());
+      final info = (result as UpdateAvailableResult).info;
+      expect(info.version, '1.0.67');
+      expect(info.apkDownloadUrl, 'https://example.com/app.apk');
     });
   });
 }

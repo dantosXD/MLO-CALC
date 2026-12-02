@@ -23,10 +23,15 @@ class OptionsBuilder {
     MemberProfile m,
     RateSheet r, {
     double estimatedClosingCostsPercent = 3,
+    List<LoanProgram>? programs,
   }) {
     final closing = m.price * estimatedClosingCostsPercent / 100;
     final canAfford20 = m.cashAvailable >= m.price * 0.2 + closing;
-    final progs = {for (final p in DefaultLoanPrograms.programs) p.id: p};
+    final progs = {
+      for (final p in DefaultLoanPrograms.programs) p.id: p,
+      if (programs != null)
+        for (final p in programs) p.id: p,
+    };
     final out = <LoanOption?>[];
 
     LoanOption make({
@@ -151,11 +156,35 @@ class OptionsBuilder {
           15,
         ),
       )
-      ..add(program('fha_30', 'FHA 30', 'fha_30', 3.5, 30))
-      ..add(m.isVeteran ? program('va_30', 'VA 30', 'va_30', 0, 30) : null)
+      ..add(
+        program(
+          'fha_30',
+          'FHA 30',
+          'fha_30',
+          progs['fha_30']!.minDownPaymentPercent,
+          30,
+        ),
+      )
+      ..add(
+        m.isVeteran
+            ? program(
+                'va_30',
+                'VA 30',
+                'va_30',
+                progs['va_30']!.minDownPaymentPercent,
+                30,
+              )
+            : null,
+      )
       ..add(
         m.ruralEligible
-            ? program('usda_30', 'USDA 30', 'usda_30', 0, 30)
+            ? program(
+                'usda_30',
+                'USDA 30',
+                'usda_30',
+                progs['usda_30']!.minDownPaymentPercent,
+                30,
+              )
             : null,
       )
       ..add(

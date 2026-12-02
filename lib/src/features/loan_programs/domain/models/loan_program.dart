@@ -224,6 +224,16 @@ class MortgageInsuranceConfig {
 
 /// Default built-in loan programs
 class DefaultLoanPrograms {
+  static const double defaultFhaAnnualMip = 0.55;
+  static const double defaultVaFundingFee = 2.15;
+
+  static LoanProgram? findDefaultById(String id) {
+    for (final p in programs) {
+      if (p.id == id) return p;
+    }
+    return null;
+  }
+
   static final List<LoanProgram> programs = [
     LoanProgram(
       id: 'conventional_30',
@@ -270,7 +280,7 @@ class DefaultLoanPrograms {
       maxLoanAmount: LoanLimits2026.fhaFloor,
       miConfig: const MortgageInsuranceConfig(
         upfrontPercent: 1.75, // UFMIP
-        annualPercent: 0.55, // Annual MIP
+        annualPercent: defaultFhaAnnualMip, // Annual MIP
         autoCalculate: true,
       ),
       isBuiltIn: true,
@@ -287,7 +297,7 @@ class DefaultLoanPrograms {
       minDownPaymentPercent: 0,
       maxLoanAmount: null, // No VA loan limit with entitlement
       miConfig: const MortgageInsuranceConfig(
-        fundingFeePercent: 2.15, // First use, 0% down
+        fundingFeePercent: defaultVaFundingFee, // First use, 0% down
         autoCalculate: true,
       ),
       isBuiltIn: true,

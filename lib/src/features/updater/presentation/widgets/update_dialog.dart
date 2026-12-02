@@ -29,7 +29,13 @@ class UpdateDialog extends StatelessWidget {
     final isError = notifier.state == UpdateState.error;
 
     return AlertDialog(
-      title: Text(isError ? 'Download Failed' : 'Update Available'),
+      title: Text(
+        isError
+            ? (notifier.errorMessage?.contains('Settings') == true
+                  ? 'Permission Needed'
+                  : 'Download Failed')
+            : 'Update Available',
+      ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
