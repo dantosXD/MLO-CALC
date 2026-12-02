@@ -3,6 +3,7 @@ import 'package:loan_ranger/src/core/models/calculation_history.dart';
 import 'package:loan_ranger/src/core/navigation/feature_catalog.dart';
 import 'package:loan_ranger/src/core/scenarios/scenario_catalog.dart';
 import 'package:loan_ranger/src/features/calculator/application/controllers/history_controller.dart';
+import 'package:loan_ranger/src/features/calculator/application/providers/calculator_provider.dart';
 import 'package:provider/provider.dart';
 
 class WorkspaceDashboardScreen extends StatelessWidget {
@@ -119,7 +120,13 @@ class WorkspaceDashboardScreen extends StatelessWidget {
                   trailing: IconButton(
                     icon: const Icon(Icons.arrow_forward),
                     tooltip: 'Open tool',
-                    onPressed: () => Navigator.of(context).pop(featureId),
+                    onPressed: () {
+                      Provider.of<CalculatorProvider?>(
+                        context,
+                        listen: false,
+                      )?.applyHistoryEntry(entry);
+                      Navigator.of(context).pop(featureId);
+                    },
                   ),
                 ),
               );

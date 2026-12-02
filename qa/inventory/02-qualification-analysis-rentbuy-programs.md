@@ -39,10 +39,11 @@ Tab in the main workspace navigation, id `qualification` (`lib/src/core/navigati
 - Result dialog **OK** — dismisses only.
 
 ### Modals/sheets/dialogs
-- **Ratio editor dialog** (`_showRatioEditor`) — `AlertDialog` with Name, Description, Housing DTI %, Total DTI % fields; Cancel/Save(or Add) actions (`qualification_screen.dart:545-674`).
-- **Ratios list bottom sheet** (`_showRatiosList`) — `DraggableScrollableSheet` (initial 0.6, min 0.3, max 0.9) listing built-in then custom ratios, each with select/duplicate/edit/delete (`qualification_screen.dart:676-805`).
-- **Delete confirmation dialog** — "Delete Ratio?" Cancel/Delete (`qualification_screen.dart:771-788`).
-- **Result dialog** — shown after Max Loan / Min Income calculation, title + message + formatted currency value or "N/A" (`qualification_screen.dart:511-543`).
+- **Ratio editor dialog** (`_RatioEditorDialog` StatefulWidget via `_showRatioEditor`) — `AlertDialog` with Name, Description, Housing DTI %, Total DTI % fields; Cancel/Save(or Add) actions (`qualification_screen.dart:555-560, 826-982`).
+- **Ratios list bottom sheet** (`_showRatiosList`) — `DraggableScrollableSheet` (initial 0.6, min 0.3, max 0.9) listing built-in then custom ratios, each with select/duplicate/edit/delete (`qualification_screen.dart:562-805`).
+- **Delete confirmation dialog** — "Delete Ratio?" Cancel/Delete.
+- **Result dialog** — shown after Max Loan / Min Income calculation, title + message + formatted currency value or "N/A" (`qualification_screen.dart:521-553`).
+- **Inline card (`_AiDtiAdviceCard`)** — shown below `ValidationWarningsDisplay` when `annualIncome != null && payment != null`; `"Underwriting & DTI Advice"` with `"Get Insights"` / `"Refresh Advice"` button (`qualification_screen.dart:453-459, 984-1124`).
 
 ### States
 - **Loading**: `ratiosProvider.isLoading` → full-screen `CircularProgressIndicator` (`qualification_screen.dart:87-89`), true while async preference load resolves (`qualifying_ratios_provider.dart:19-24,58-61`).
@@ -57,17 +58,17 @@ Tab in the main workspace navigation, id `qualification` (`lib/src/core/navigati
   - `maxPitiHousing = monthlyIncome * (housingRatio/100)`
   - `maxTotalDebt = monthlyIncome * (debtRatio/100)`
   - `maxPitiDebt = maxTotalDebt - monthlyDebt`
-  - `maxPiti = min(maxPitiHousing, maxPitiDebt)`
+  - `maxPiti`: ignores `housingRatio <= 0` (e.g., VA `0/41` uses `maxPitiDebt`), ignores `debtRatio <= 0`, else `min(maxPitiHousing, maxPitiDebt)`; rejects when both `<= 0` (`qualification_service.dart:26-45`).
   - `maxPi = maxPiti - monthlyEscrows`
-  - If `maxPi<=0` → failure "Insufficient income for housing" (line 34-36).
+  - If `maxPi<=0` → failure "Insufficient income for housing" (line 48-50).
   - `loanAmount = LoanMath.calculateLoanAmount(payment: maxPi, interestRate, termYears)` (annuity-PV formula, `loan_math.dart:55-68`).
-- Min Income (`qualification_service.dart:53-68`):
+- Min Income (`qualification_service.dart:67-92`):
   - Guard: `pitiPayment<=0` → failure "No payment to evaluate".
-  - `minIncomeFront = (pitiPayment / (housingRatio/100)) * 12`
-  - `minIncomeBack = ((pitiPayment+monthlyDebt) / (debtRatio/100)) * 12`
+  - `minIncomeFront = ratio.housingRatio > 0 ? (pitiPayment / (housingRatio/100)) * 12 : 0`
+  - `minIncomeBack = ratio.debtRatio > 0 ? ((pitiPayment+monthlyDebt) / (debtRatio/100)) * 12 : 0`
   - Result = `max(minIncomeFront, minIncomeBack)`.
-- Built-in ratios (`qualifying_ratio.dart:78-119`): Conventional 28/36, FHA 31/43, **VA 0/41** (housingRatio explicitly 0 — "VA doesn't use front-end ratio"), USDA 29/41, Jumbo 28/43.
-- DTI live warnings (`enhanced_validators.dart:126-141,178-`): `calculateHousingDti`/`calculateDti` return `0` if `monthlyGrossIncome<=0` (guards div-by-zero); `getDtiWarnings` flags front-end DTI over limit and back-end DTI over limit with severity tiers.
+- Built-in ratios (`qualifying_ratio.dart:78-119`): Conventional 28/36, FHA 31/43, **VA 0/41** (housingRatio 0 — "no front-end ratio"), USDA 29/41, Jumbo 28/43.
+- DTI live warnings (`enhanced_validators.dart:126-220`): `calculateHousingDti`/`calculateDti` return `0` if `monthlyGrossIncome<=0`; `getDtiWarnings` uses `_dtiEpsilon = 1e-6` to suppress float-noise boundary warnings. (Note: `DtiValidator.getDtiWarnings` still emits `0.00% limit` warnings when limit is `0` — logged in Round 3.)
 
 ### Acceptance criteria
 1. Given valid annual income, interest rate, and term are set, when the user taps "Max Loan", then a result dialog shows a positive currency amount and the underlying `CalcResult` is `CalcSuccess`.
@@ -106,7 +107,8 @@ Tab in main workspace, id `analysis` (`feature_catalog.dart:95-103`), pinned, bu
 
 | Field | Type | Units | Constraints |
 |---|---|---|---|
-| Balloon Payment "Years" | `TextField`, number | years | `double.tryParse`; must be `> 0` or SnackBar "Please enter a valid number of years" (`analysis_screen.dart:172-188`) |
+| Balloon Payment "Years" | `TextField`, number | years | `double.tryParse`; validated by `balloonYearsError(years, termYears)` requiring `> 0` and `< termYears` (`analysis_screen.dart:177-189, 1121-1131`) |
+| Rate Buy-Down & Break-Even (`_PointsBreakEvenCard`) | 2 `TextField`s (`Discount Points` %, `Bought-Down Rate` %) | % | Live calculation; `"✨ AI Break-Even Insights"` button (`analysis_screen.dart:370-375, 809-1117`) |
 | Future Value sheet: Annual Appreciation Rate | `TextField`, decimal | percent | `double.tryParse`; both rate and years required or SnackBar "Enter valid rate and term." (`analysis_screen.dart:468-476`); pre-filled `3.0` |
 | Future Value sheet: Years | `TextField`, decimal | years | Same guard; pre-filled `5` |
 | APR sheet: Loan Fees | `TextField`, decimal | USD | `double.tryParse`; pre-filled `4500`; required with points or SnackBar "Provide valid fees and points." (`analysis_screen.dart:569-577`) |
@@ -206,7 +208,7 @@ None — everything is inline on one scrollable screen.
 
 ### States
 - **Empty/initial**: `_result == null` → only input section + Calculate button shown; input `ExpansionTile` starts expanded.
-- **Populated**: after Calculate, shows Results Summary card, Cost Comparison card, Net Worth Projection line chart, and (if toggled) Methodology breakdown (`rent_vs_buy_screen.dart:146-157`).
+- **Populated**: after Calculate, shows Results Summary card, `_AiRentVsBuyMemoCard` (`"Client Decision Memo"` with `"Generate Memo"` / `"Copy Memo"` / `"Refresh Memo"`, `rent_vs_buy_screen.dart:166-175, 865-1019`), Cost Comparison card, Net Worth Projection line chart, and (if toggled) Methodology breakdown (`rent_vs_buy_screen.dart:146-180`).
 - No loading state — `_calculate()` runs synchronously (in-memory loop over `analysisYears*12` months), no async/await, no spinner.
 - No explicit error state — invalid input never surfaces an error; it's masked by default-value substitution (see Risk #1 below).
 
@@ -225,7 +227,7 @@ None — everything is inline on one scrollable screen.
   - If `monthlySavings > 0` (buying cheaper): `breakEvenMonths = ceil(totalUpfrontCost / monthlySavings)`.
   - If `monthlySavings < 0` (renting cheaper): month-by-month equity/net-worth simulation (`_calculateBreakEvenWithEquity`) up to `analysisYears*12` months, returns first month where `netWorthBuying >= netWorthRenting`, else caps at `analysisYears*12`.
   - **If `monthlySavings == 0` exactly, `breakEvenMonths` stays its initialized `0`** → UI displays "Immediately" (`_formatBreakEven`, `rent_vs_buy_screen.dart:420-427`), which is misleading when costs are merely tied, not favorable.
-- Yearly projections (`_generateProjections`): compounds home value by appreciation, amortizes loan balance month-by-month, compounds rent by `annualRentIncrease` (applied once per 12 months, at `month==11`), compounds investment value, tracks cumulative costs and derived net worth for both paths.
+- Yearly projections (`_generateProjections`): compounds home value by appreciation, amortizes loan balance month-by-month, compounds rent by `annualRentIncrease` (applied once per 12 months, at `month==11`), matching `_calculateBreakEvenWithEquity`'s annual step (`month % 12 == 0`, `rent_vs_buy_calculator.dart:289-295`). (Note: net-worth formula between `_calculateBreakEvenWithEquity` and `_generateProjections` still diverges by `+totalUpfrontCost` — logged in Round 3.)
 
 ### Acceptance criteria
 1. Given default inputs (unmodified fields), when the user taps "Calculate", then Results Summary, Cost Comparison, and Net Worth chart all render without error.

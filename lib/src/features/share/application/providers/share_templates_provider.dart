@@ -61,12 +61,27 @@ class ShareTemplatesProvider with ChangeNotifier {
     );
   }
 
-  Future<void> upsertCustomTemplate({
+  Future<ShareTemplate> upsertCustomTemplate({
+    String? existingId,
     required String name,
     String? subject,
     required String body,
   }) async {
-    final id = _makeCustomId(name);
+    final String id;
+    if (existingId != null && _customTemplates.any((t) => t.id == existingId)) {
+      id = existingId;
+    } else {
+      final base = _makeCustomId(name);
+      if (existingId != null || !_customTemplates.any((t) => t.id == base)) {
+        id = base;
+      } else {
+        var suffix = 2;
+        while (_customTemplates.any((t) => t.id == '${base}_$suffix')) {
+          suffix++;
+        }
+        id = '${base}_$suffix';
+      }
+    }
     final idx = _customTemplates.indexWhere((t) => t.id == id);
     final template = ShareTemplate(
       id: id,
@@ -84,6 +99,7 @@ class ShareTemplatesProvider with ChangeNotifier {
 
     await _persistCustomTemplates();
     notifyListeners();
+    return template;
   }
 
   Future<void> deleteCustomTemplate(String id) async {
@@ -114,6 +130,9 @@ class ShareTemplatesProvider with ChangeNotifier {
         .toLowerCase()
         .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
         .replaceAll(RegExp(r'^_+|_+$'), '');
+    if (slug.isEmpty) {
+      return 'custom_${DateTime.now().millisecondsSinceEpoch}';
+    }
     return 'custom_$slug';
   }
 

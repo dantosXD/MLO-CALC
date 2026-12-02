@@ -44,12 +44,25 @@ function getShellTabButton(page, name) {
     .first();
 }
 
+async function dismissUpdatePromptIfPresent(page) {
+  const laterButton = page.getByRole('button', { name: /^Later$/ }).first();
+  if (await laterButton.isVisible().catch(() => false)) {
+    await laterButton.click();
+    const dismissButton = page.getByRole('button', { name: /^Dismiss$/ }).first();
+    await dismissButton.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+    if (await dismissButton.isVisible().catch(() => false)) {
+      await dismissButton.click();
+    }
+  }
+}
+
 async function enableAccessibility(page) {
   if (accessibilityEnabled) {
     return;
   }
 
   const overflowButton = getOverflowButton(page);
+  const laterButton = page.getByRole('button', { name: /^Later$/ }).first();
   if (await overflowButton.count()) {
     accessibilityEnabled = true;
     return;
@@ -64,7 +77,12 @@ async function enableAccessibility(page) {
     el.click();
   });
 
-  await overflowButton.waitFor({ state: 'visible', timeout: 30000 });
+  await overflowButton.or(laterButton).first().waitFor({
+    state: 'visible',
+    timeout: 30000,
+  });
+  await dismissUpdatePromptIfPresent(page);
+  await overflowButton.waitFor({ state: 'visible', timeout: 15000 });
   accessibilityEnabled = true;
 }
 
@@ -117,14 +135,18 @@ async function clickMenuItem(page, name, timeout = 15000) {
 
 async function clickTextbox(page, name, value, timeout = 15000) {
   const locator = page
-    .getByRole('textbox', { name: new RegExp(`^${escapeRegExp(name)}$`) })
+    .getByRole('textbox', { name: new RegExp(`^${escapeRegExp(name)}(?:\\b|\\s|$)`) })
     .first();
   await locator.waitFor({ state: 'visible', timeout });
-  await locator.fill(value);
+  await locator.click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.type(value);
 }
 
 async function waitForShellReady(page) {
   await enableAccessibility(page);
+  await dismissUpdatePromptIfPresent(page);
   await ensureVisible(getOverflowButton(page), 'More');
 
   for (const tab of shellTabs) {
@@ -267,6 +289,8 @@ async function main() {
     });
 
     await step('assert shell controls', async () => {
+      await page.waitForTimeout(1000);
+      await dismissUpdatePromptIfPresent(page);
       for (const tab of shellTabs) {
         await ensureVisible(getShellTabButton(page, tab), tab);
       }
@@ -352,29 +376,23 @@ async function main() {
       await closeDialog(page, 'Cancel');
     });
 
-    await step('voice text dialog', async () => {
+    await step('voice text bottom sheet offline NLP', async () => {
       await clickButton(page, 'Voice/Text input');
       await ensureVisible(
-        page.getByText('Voice Assistant', { exact: true }),
-        'Voice Assistant',
+        page.getByText('Instant Mode', { exact: true }),
+        'Instant Mode',
       );
+      const queryBox = page.getByRole('textbox').last();
+      await queryBox.waitFor({ state: 'visible', timeout: 15000 });
+      await queryBox.click();
+      await queryBox.fill('450k price 20% down at 6.5% for 30 years');
+      await page.keyboard.press('Enter');
       await ensureVisible(
-        page.getByRole('checkbox', {
-          name: /^Calculate payment for a \$350,000 loan at 5\.5% for 30 years$/,
-        }),
-        'sample prompt',
+        page.getByRole('button', { name: /^Apply to Calculator$/ }),
+        'Apply to Calculator',
       );
-      await page.getByRole('checkbox', {
-        name: /^Calculate payment for a \$350,000 loan at 5\.5% for 30 years$/,
-      }).click();
-      await clickButton(page, 'Process');
-      await ensureVisible(
-        page.getByText('Error: Add your Gemini API key in Settings.', {
-          exact: true,
-        }),
-        'Add your Gemini API key in Settings.',
-      );
-      await closeDialog(page, 'Cancel');
+      await clickButton(page, 'Apply to Calculator');
+      await waitForShellReady(page);
     });
 
     await step('analysis and arm wizard', async () => {
@@ -395,28 +413,57 @@ async function main() {
       await returnFromRoute(page);
     });
 
-    await step('utility dialogs', async () => {
+    await step('utility dialogs and settings persistence', async () => {
       await openMoreMenuItem(page, 'How to Use');
       await ensureVisible(page.getByText('How to Use', { exact: true }), 'How to Use');
+      await ensureVisible(page.getByText(/Version /), 'App version label');
       await closeDialog(page, 'Got it');
 
-      await openMoreMenuItem(page, 'Calculator Layout Preview');
-      await ensureVisible(page.getByText('Choose Layout', { exact: true }), 'Choose Layout');
+      await openMoreMenuItem(page, 'Settings');
+      await ensureVisible(page.getByText('Settings', { exact: true }), 'Settings');
+      const fullNameBox = page.getByRole('textbox', { name: /^Full Name$/ }).first();
+      await ensureVisible(fullNameBox, 'Full Name');
+      await ensureVisible(
+        page.getByRole('textbox', { name: /^Interest Rate %$/ }),
+        'Interest Rate %',
+      );
+      await clickTextbox(page, 'Full Name', 'Alex Rivera');
+      await clickTextbox(page, 'NMLS #', '1234567');
+      await clickTextbox(page, 'Company / Brokerage', 'Horizon Home Lending');
+      await clickTextbox(page, 'Email', 'alex.rivera@example.com');
+      await clickButton(page, 'Save Profile');
+      await page.waitForTimeout(500);
       await returnFromRoute(page);
 
-      await openMoreMenuItem(page, 'Toggle theme');
+      await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
+      accessibilityEnabled = false;
       await waitForShellReady(page);
 
-      await openMoreMenuItem(page, 'API Key');
-      await ensureVisible(page.getByText('Gemini API Key', { exact: true }), 'Gemini API Key');
-      await ensureVisible(
-        page.getByText(
-          'Your key is stored locally on this device using secure storage.',
-          { exact: true },
-        ),
-        'secure storage message',
-      );
-      await dismissToShell(page);
+      await openMoreMenuItem(page, 'Settings');
+      const reloadedNameBox = page
+        .getByRole('textbox', { name: /Full Name/ })
+        .first();
+      await ensureVisible(reloadedNameBox, 'Full Name after reload');
+      await reloadedNameBox.click();
+      await page.waitForTimeout(200);
+      const focusedName = await page
+        .locator('input:focus, textarea:focus')
+        .first()
+        .inputValue()
+        .catch(() => '');
+      const boxName = await reloadedNameBox.inputValue().catch(() => '');
+      const persistedName = focusedName || boxName;
+      const visibleText = await page
+        .getByText(/Alex Rivera/)
+        .first()
+        .isVisible()
+        .catch(() => false);
+      if (persistedName !== 'Alex Rivera' && !visibleText) {
+        throw new Error(
+          `Expected persisted MLO name "Alex Rivera", got "${persistedName}"`,
+        );
+      }
+      await returnFromRoute(page);
     });
 
     await assertNoRuntimeErrors('final', pageErrors, consoleErrors);

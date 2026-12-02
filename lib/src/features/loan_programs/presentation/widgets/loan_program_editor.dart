@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:loan_ranger/src/core/utils/formatters.dart';
+import 'package:loan_ranger/src/features/calculator/application/providers/calculator_provider.dart';
+import 'package:loan_ranger/src/features/qualification/application/providers/qualifying_ratios_provider.dart';
 import 'package:provider/provider.dart';
 import '../../application/providers/loan_programs_provider.dart';
 import '../../domain/models/loan_program.dart';
@@ -136,7 +139,7 @@ class _LoanProgramEditorState extends State<LoanProgramEditor> {
                 border: OutlineInputBorder(),
               ),
               validator: (v) =>
-                  v == null || v.isEmpty ? 'Name is required' : null,
+                  v == null || v.trim().isEmpty ? 'Name is required' : null,
             ),
             const SizedBox(height: 12),
             TextFormField(
@@ -258,6 +261,15 @@ class _LoanProgramEditorState extends State<LoanProgramEditor> {
                       prefixText: '\$ ',
                     ),
                     keyboardType: TextInputType.number,
+                    validator: (v) {
+                      final trimmed = v?.trim() ?? '';
+                      if (trimmed.isEmpty) return null;
+                      final val = CurrencyFormatter.parseCurrency(trimmed);
+                      if (val == null || val <= 0) {
+                        return 'Enter positive amount';
+                      }
+                      return null;
+                    },
                   ),
                 ),
               ],
@@ -296,6 +308,7 @@ class _LoanProgramEditorState extends State<LoanProgramEditor> {
                         helperText: 'UFMIP/Guarantee',
                       ),
                       keyboardType: TextInputType.number,
+                      validator: _optionalPercentValidator,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -309,6 +322,7 @@ class _LoanProgramEditorState extends State<LoanProgramEditor> {
                         helperText: 'Annual MIP',
                       ),
                       keyboardType: TextInputType.number,
+                      validator: _optionalPercentValidator,
                     ),
                   ),
                 ],
@@ -326,6 +340,7 @@ class _LoanProgramEditorState extends State<LoanProgramEditor> {
                         helperText: 'VA Funding Fee',
                       ),
                       keyboardType: TextInputType.number,
+                      validator: _optionalPercentValidator,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -339,6 +354,7 @@ class _LoanProgramEditorState extends State<LoanProgramEditor> {
                         helperText: 'MI removal threshold',
                       ),
                       keyboardType: TextInputType.number,
+                      validator: _optionalPercentValidator,
                     ),
                   ),
                 ],
@@ -352,7 +368,27 @@ class _LoanProgramEditorState extends State<LoanProgramEditor> {
     );
   }
 
+  String? _optionalPercentValidator(String? v) {
+    final trimmed = v?.trim() ?? '';
+    if (trimmed.isEmpty) return null;
+    final val = double.tryParse(trimmed);
+    if (val == null || val < 0 || val > 100) {
+      return 'Enter 0-100';
+    }
+    return null;
+  }
+
+  void _clearMiFields() {
+    _upfrontMiController.text = '';
+    _annualMiController.text = '';
+    _fundingFeeController.text = '';
+    _miCancelLtvController.text = '';
+  }
+
   void _applyTypeDefaults(LoanProgramType type) {
+    if (type != LoanProgramType.custom) {
+      _clearMiFields();
+    }
     switch (type) {
       case LoanProgramType.conventional:
         _housingRatioController.text = '28';
@@ -373,7 +409,7 @@ class _LoanProgramEditorState extends State<LoanProgramEditor> {
         _annualMiController.text = '0.85';
         break;
       case LoanProgramType.va:
-        _housingRatioController.text = '41';
+        _housingRatioController.text = '0';
         _debtRatioController.text = '41';
         _minDownPaymentController.text = '0';
         _maxLoanAmountController.text = '';
@@ -417,41 +453,68 @@ class _LoanProgramEditorState extends State<LoanProgramEditor> {
 
     try {
       final provider = context.read<LoanProgramsProvider>();
+      final ratiosProvider = Provider.of<QualifyingRatiosProvider?>(
+        context,
+        listen: false,
+      );
+      final calcProvider = Provider.of<CalculatorProvider?>(
+        context,
+        listen: false,
+      );
+
+      final parsedMaxLoan = _maxLoanAmountController.text.trim().isEmpty
+          ? null
+          : CurrencyFormatter.parseCurrency(
+              _maxLoanAmountController.text.trim(),
+            );
 
       MortgageInsuranceConfig? miConfig;
       if (_hasMiConfig) {
         miConfig = MortgageInsuranceConfig(
-          upfrontPercent: double.tryParse(_upfrontMiController.text),
-          annualPercent: double.tryParse(_annualMiController.text),
-          fundingFeePercent: double.tryParse(_fundingFeeController.text),
+          upfrontPercent: double.tryParse(_upfrontMiController.text.trim()),
+          annualPercent: double.tryParse(_annualMiController.text.trim()),
+          fundingFeePercent: double.tryParse(_fundingFeeController.text.trim()),
           autoCalculate: _autoCalculateMi,
-          cancelationLtvThreshold: double.tryParse(_miCancelLtvController.text),
+          cancelationLtvThreshold: double.tryParse(
+            _miCancelLtvController.text.trim(),
+          ),
         );
       }
 
       if (isEditing) {
         // Update existing
         final updated = widget.program!.copyWith(
-          name: _nameController.text,
-          description: _descriptionController.text,
+          name: _nameController.text.trim(),
+          description: _descriptionController.text.trim(),
           type: _selectedType,
-          housingRatio: double.parse(_housingRatioController.text),
-          debtRatio: double.parse(_debtRatioController.text),
-          minDownPaymentPercent: double.parse(_minDownPaymentController.text),
-          maxLoanAmount: double.tryParse(_maxLoanAmountController.text),
+          housingRatio: double.parse(_housingRatioController.text.trim()),
+          debtRatio: double.parse(_debtRatioController.text.trim()),
+          minDownPaymentPercent: double.parse(
+            _minDownPaymentController.text.trim(),
+          ),
+          maxLoanAmount: parsedMaxLoan,
+          clearMaxLoanAmount: parsedMaxLoan == null,
           miConfig: miConfig,
+          clearMiConfig: !_hasMiConfig,
         );
         await provider.updateProgram(updated);
+        if (provider.selectedProgram?.id == updated.id) {
+          final updatedRatio = updated.toQualifyingRatio();
+          await ratiosProvider?.selectRatio(updatedRatio);
+          calcProvider?.setQualRatio1(updatedRatio);
+        }
       } else {
         // Create new
         await provider.addProgram(
-          name: _nameController.text,
-          description: _descriptionController.text,
+          name: _nameController.text.trim(),
+          description: _descriptionController.text.trim(),
           type: _selectedType,
-          housingRatio: double.parse(_housingRatioController.text),
-          debtRatio: double.parse(_debtRatioController.text),
-          minDownPaymentPercent: double.parse(_minDownPaymentController.text),
-          maxLoanAmount: double.tryParse(_maxLoanAmountController.text),
+          housingRatio: double.parse(_housingRatioController.text.trim()),
+          debtRatio: double.parse(_debtRatioController.text.trim()),
+          minDownPaymentPercent: double.parse(
+            _minDownPaymentController.text.trim(),
+          ),
+          maxLoanAmount: parsedMaxLoan,
           miConfig: miConfig,
         );
       }

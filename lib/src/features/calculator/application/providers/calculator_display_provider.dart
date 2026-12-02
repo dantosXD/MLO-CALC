@@ -8,6 +8,7 @@ class CalculatorDisplayNotifier with ChangeNotifier {
   double? _firstOperand;
   String? _operator;
   bool _shouldResetDisplay = false;
+  bool _hasTypedInput = false;
 
   // Memory State
   double? _memory;
@@ -17,16 +18,19 @@ class CalculatorDisplayNotifier with ChangeNotifier {
   String? get inputError => _inputError;
   bool get hasMemory => _memory != null;
   double? get memory => _memory;
+  bool get hasTypedInput => _hasTypedInput;
 
   void setDisplayValue(String value) {
     _displayValue = value;
     _shouldResetDisplay = true;
+    _hasTypedInput = true;
     notifyListeners();
   }
 
   void setValue(double value) {
     _displayValue = _formatResult(value);
     _shouldResetDisplay = true;
+    _hasTypedInput = true;
     notifyListeners();
   }
 
@@ -53,7 +57,10 @@ class CalculatorDisplayNotifier with ChangeNotifier {
       _displayValue = digit;
       _shouldResetDisplay = false;
     } else if (_displayValue == '0') {
-      if (digit == '0') return; // Avoid 00 at start
+      if (digit == '0') {
+        _hasTypedInput = true;
+        return; // Avoid 00 at start, but record explicit 0 entry
+      }
       _displayValue = digit;
     } else {
       // Limit length to avoid overflow issues
@@ -61,6 +68,7 @@ class CalculatorDisplayNotifier with ChangeNotifier {
         _displayValue += digit;
       }
     }
+    _hasTypedInput = true;
     notifyListeners();
   }
 
@@ -68,11 +76,14 @@ class CalculatorDisplayNotifier with ChangeNotifier {
     if (_shouldResetDisplay) {
       _displayValue = '0.';
       _shouldResetDisplay = false;
+      _hasTypedInput = true;
+      notifyListeners();
       return;
     }
     if (!_displayValue.contains('.')) {
       _displayValue += '.';
     }
+    _hasTypedInput = true;
     notifyListeners();
   }
 
@@ -80,12 +91,18 @@ class CalculatorDisplayNotifier with ChangeNotifier {
     if (_shouldResetDisplay) {
       _displayValue = '0';
       _shouldResetDisplay = false;
+      _hasTypedInput = true;
+      notifyListeners();
       return;
     }
-    if (_displayValue == '0') return;
+    if (_displayValue == '0') {
+      _hasTypedInput = true;
+      return;
+    }
     if (_displayValue.length < 14) {
       _displayValue += '00';
     }
+    _hasTypedInput = true;
     notifyListeners();
   }
 
@@ -93,12 +110,18 @@ class CalculatorDisplayNotifier with ChangeNotifier {
     if (_shouldResetDisplay) {
       _displayValue = '0';
       _shouldResetDisplay = false;
+      _hasTypedInput = true;
+      notifyListeners();
       return;
     }
-    if (_displayValue == '0') return;
+    if (_displayValue == '0') {
+      _hasTypedInput = true;
+      return;
+    }
     if (_displayValue.length < 13) {
       _displayValue += '000';
     }
+    _hasTypedInput = true;
     notifyListeners();
   }
 
@@ -107,6 +130,7 @@ class CalculatorDisplayNotifier with ChangeNotifier {
       _displayValue = _displayValue.substring(0, _displayValue.length - 1);
     } else {
       _displayValue = '0';
+      _hasTypedInput = false;
     }
     notifyListeners();
   }
@@ -114,6 +138,7 @@ class CalculatorDisplayNotifier with ChangeNotifier {
   void clear() {
     _displayValue = '0';
     _shouldResetDisplay = false;
+    _hasTypedInput = false;
     _inputError = null;
     notifyListeners();
   }

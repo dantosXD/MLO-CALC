@@ -40,7 +40,9 @@ class LoanProgram {
     double? debtRatio,
     double? minDownPaymentPercent,
     double? maxLoanAmount,
+    bool clearMaxLoanAmount = false,
     MortgageInsuranceConfig? miConfig,
+    bool clearMiConfig = false,
     bool? isBuiltIn,
     DateTime? createdAt,
     DateTime? updatedAt,
@@ -54,8 +56,10 @@ class LoanProgram {
       debtRatio: debtRatio ?? this.debtRatio,
       minDownPaymentPercent:
           minDownPaymentPercent ?? this.minDownPaymentPercent,
-      maxLoanAmount: maxLoanAmount ?? this.maxLoanAmount,
-      miConfig: miConfig ?? this.miConfig,
+      maxLoanAmount: clearMaxLoanAmount
+          ? null
+          : (maxLoanAmount ?? this.maxLoanAmount),
+      miConfig: clearMiConfig ? null : (miConfig ?? this.miConfig),
       isBuiltIn: isBuiltIn ?? this.isBuiltIn,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? DateTime.now(),
@@ -275,9 +279,9 @@ class DefaultLoanPrograms {
     LoanProgram(
       id: 'va_30',
       name: 'VA 30-Year',
-      description: 'Veterans loan, no DTI limit, 0% down',
+      description: 'Veterans loan, no front-end DTI limit, 0% down',
       type: LoanProgramType.va,
-      housingRatio: 41, // VA uses residual income, this is guideline
+      housingRatio: 0, // VA uses residual income and total DTI guideline
       debtRatio: 41,
       minDownPaymentPercent: 0,
       maxLoanAmount: null, // No VA loan limit with entitlement

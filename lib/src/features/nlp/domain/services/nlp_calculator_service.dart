@@ -283,14 +283,30 @@ Notes:
           r'\$?\s*(\d+(?:\.\d+)?)\s*(k|grand)?\s*(?:down\s*payment|down)',
         ]);
 
+    // Search price on text with "% down" removed so "450k price 20% down" doesn't capture 20%.
     final price = extractAmount([
-      r'(?:price|purchase\s*price|home\s*price|house\s*for)\s*\$?\s*(\d+(?:\.\d+)?)\s*(k|grand|m|million)?\b',
+      r'(?:price|purchase\s*price|home\s*price|house\s*for)\s*\$?\s*(\d+(?:\.\d+)?)\s*(k|grand|m|million)?(?!\s*%)\b',
       r'\$?\s*(\d+(?:\.\d+)?)\s*(k|grand|m|million)?\s*(?:price|purchase|home|house)',
-    ]);
+    ], rateText);
 
     final explicitLoan = extractAmount([
       r'(?:loan\s*amount|loan\s*for|loan\s*of|loan|borrowing|borrow)\s*\$?\s*(\d+(?:\.\d+)?)\s*(k|grand|m|million)?\b',
       r'\$?\s*(\d+(?:\.\d+)?)\s*(k|grand|m|million)?\s*loan\b',
+    ]);
+
+    final propertyTax = extractAmount([
+      r'(?:property\s*tax(?:es)?|tax(?:es)?)\s*(?:of\s*)?\$?\s*(\d+(?:\.\d+)?)\s*(k|grand)?\b',
+      r'\$?\s*(\d+(?:\.\d+)?)\s*(k|grand)?\s*(?:a\s*year\s*|annual\s*|per\s*year\s*)?(?:property\s*)?tax(?:es)?\b',
+    ]);
+
+    final homeInsurance = extractAmount([
+      r'(?:home(?:owners?)?\s*insurance|insurance)\s*(?:of\s*)?\$?\s*(\d+(?:\.\d+)?)\s*(k|grand)?\b',
+      r'\$?\s*(\d+(?:\.\d+)?)\s*(k|grand)?\s*(?:home(?:owners?)?\s*)?insurance\b',
+    ]);
+
+    final monthlyExpenses = extractAmount([
+      r'(?:hoa|condo\s*fee|strata)\s*(?:of\s*)?\$?\s*(\d+(?:\.\d+)?)\s*(k|grand)?\b',
+      r'\$?\s*(\d+(?:\.\d+)?)\s*(k|grand)?\s*(?:a\s*month\s*)?(?:hoa|condo\s*fee|strata)\b',
     ]);
 
     // Fallback general large number as loan amount or price if none assigned
@@ -302,7 +318,10 @@ Notes:
       ]);
       if (generalAmount != null &&
           generalAmount != payment &&
-          generalAmount != annualIncome) {
+          generalAmount != annualIncome &&
+          generalAmount != propertyTax &&
+          generalAmount != homeInsurance &&
+          generalAmount != monthlyExpenses) {
         loanAmount = generalAmount;
       }
     }
@@ -347,6 +366,9 @@ Notes:
     final resolvedPayment = payment ?? previousContext?.payment;
     final resolvedPrice = price ?? previousContext?.price;
     final resolvedDown = downPayment ?? previousContext?.downPayment;
+    final resolvedTax = propertyTax ?? previousContext?.propertyTax;
+    final resolvedInsurance = homeInsurance ?? previousContext?.homeInsurance;
+    final resolvedHoa = monthlyExpenses ?? previousContext?.monthlyExpenses;
     final resolvedIncome = annualIncome ?? previousContext?.annualIncome;
     final resolvedDebt = monthlyDebt ?? previousContext?.monthlyDebt;
 
@@ -358,6 +380,10 @@ Notes:
       payment: resolvedPayment,
       price: resolvedPrice,
       downPayment: resolvedDown,
+      propertyTax: resolvedTax,
+      homeInsurance: resolvedInsurance,
+      mortgageInsurance: previousContext?.mortgageInsurance,
+      monthlyExpenses: resolvedHoa,
       annualIncome: resolvedIncome,
       monthlyDebt: resolvedDebt,
       explanation: explanation,
@@ -376,6 +402,14 @@ Notes:
     double? propertyTax,
     double? homeInsurance,
   }) async {
+    final String? formattedDown = downPayment == null
+        ? null
+        : downPayment < 100
+        ? (homePrice != null && homePrice > 0
+              ? '\$${(homePrice * downPayment / 100).toStringAsFixed(0)} (${downPayment.toStringAsFixed(1)}%)'
+              : '${downPayment.toStringAsFixed(1)}%')
+        : '\$${downPayment.toStringAsFixed(0)}';
+
     if (_isInitialized && _model != null) {
       try {
         final prompt =
@@ -387,7 +421,7 @@ Write a clear, encouraging, professional 2-3 sentence summary tailored for a hom
 - Term: ${termYears.toStringAsFixed(0)} years
 - Monthly Principal & Interest: \$${monthlyPayment.toStringAsFixed(2)}
 ${homePrice != null ? '- Home Price: \$${homePrice.toStringAsFixed(0)}' : ''}
-${downPayment != null ? '- Down Payment: \$${downPayment.toStringAsFixed(0)}' : ''}
+${formattedDown != null ? '- Down Payment: $formattedDown' : ''}
 ${propertyTax != null ? '- Annual Property Tax: \$${propertyTax.toStringAsFixed(0)}' : ''}
 ${homeInsurance != null ? '- Annual Insurance: \$${homeInsurance.toStringAsFixed(0)}' : ''}
 
@@ -410,9 +444,7 @@ Keep it friendly, concise, and focused on what this means for their monthly budg
     final priceText = homePrice != null
         ? 'on a \$${homePrice.toStringAsFixed(0)} home '
         : '';
-    final downText = downPayment != null
-        ? 'with \$${downPayment.toStringAsFixed(0)} down, '
-        : '';
+    final downText = formattedDown != null ? 'with $formattedDown down, ' : '';
     return 'Based $priceText${downText}your loan amount of \$${loanAmount.toStringAsFixed(0)} at ${interestRate.toStringAsFixed(2)}% over ${termYears.toStringAsFixed(0)} years gives you an estimated monthly P&I payment of \$${monthlyPayment.toStringAsFixed(2)}. This structure locks in predictable housing costs and builds steady equity over time.';
   }
 

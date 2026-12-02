@@ -15,7 +15,8 @@ class UpdateBanner extends StatelessWidget {
         final isDownloading = notifier.state == UpdateState.downloading;
         final showBanner =
             (notifier.state == UpdateState.updateAvailable &&
-                notifier.dialogDismissed) ||
+                notifier.dialogDismissed &&
+                !notifier.bannerDismissed) ||
             isDownloading;
 
         return Column(
@@ -45,7 +46,7 @@ class UpdateBanner extends StatelessWidget {
                     ? [const SizedBox.shrink()]
                     : [
                         TextButton(
-                          onPressed: notifier.resetDialogDismissed,
+                          onPressed: notifier.dismissBanner,
                           child: const Text('Dismiss'),
                         ),
                         TextButton(

@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+
+import 'package:loan_ranger/src/core/utils/formatters.dart';
 import 'package:loan_ranger/src/features/calculator/domain/models/closing_costs.dart';
 
 enum PaymentDisplayMode { standardPI, interestOnly, piti }
@@ -109,16 +112,73 @@ class LoanQuoteState {
       mortgageInsurance != null ||
       monthlyExpenses != null;
 
+  /// Resolves the dollar amount of a down payment from [downPayment]
+  /// (`< 100` treated as percent of [price], `>= 100` treated as flat dollars),
+  /// or falls back to `price - loanAmount` when both are available.
+  static double? resolveDownPaymentDollars({
+    double? downPayment,
+    double? price,
+    double? loanAmount,
+  }) {
+    if (downPayment != null) {
+      if (downPayment < 100) {
+        return price != null ? price * (downPayment / 100) : null;
+      }
+      return downPayment;
+    }
+    if (price != null && loanAmount != null && price > loanAmount) {
+      return price - loanAmount;
+    }
+    return null;
+  }
+
+  /// Formats a down payment for UI/reports/NLP without treating a `< 100`
+  /// percentage as literal dollars.
+  static String formatDownPaymentDisplay({
+    double? downPayment,
+    double? price,
+    double? loanAmount,
+    bool showDecimals = true,
+  }) {
+    if (downPayment != null) {
+      if (downPayment < 100) {
+        final pct = CurrencyFormatter.formatPercent(downPayment, decimals: 2);
+        if (price != null && price > 0) {
+          final dollars = CurrencyFormatter.formatCurrency(
+            price * (downPayment / 100),
+            showDecimals: showDecimals,
+          );
+          return '$dollars ($pct)';
+        }
+        return pct;
+      }
+      return CurrencyFormatter.formatCurrency(
+        downPayment,
+        showDecimals: showDecimals,
+      );
+    }
+    final inferred = resolveDownPaymentDollars(
+      price: price,
+      loanAmount: loanAmount,
+    );
+    if (inferred != null) {
+      return CurrencyFormatter.formatCurrency(
+        inferred,
+        showDecimals: showDecimals,
+      );
+    }
+    return CurrencyFormatter.formatCurrency(0, showDecimals: showDecimals);
+  }
+
   double get cashToClose {
     var total = closingCosts.total;
-    if (price != null && downPayment != null) {
-      if (downPayment! < 100) {
-        total += price! * (downPayment! / 100);
-      } else {
-        total += downPayment!;
-      }
-    } else if (loanAmount != null && price != null) {
-      total += price! - loanAmount!;
+    final dpDollars = resolveDownPaymentDollars(
+      downPayment: downPayment,
+      price: price,
+      loanAmount: loanAmount,
+    );
+    if (dpDollars != null) {
+      total += math.max(0.0, dpDollars);
     }
     return total;
   }

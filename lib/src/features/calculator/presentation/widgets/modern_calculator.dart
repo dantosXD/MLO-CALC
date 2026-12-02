@@ -5,6 +5,7 @@ import 'package:loan_ranger/src/core/utils/formatters.dart';
 import 'package:loan_ranger/src/features/calculator/application/controllers/loan_quote_controller.dart';
 import 'package:loan_ranger/src/features/calculator/application/providers/calculator_display_provider.dart';
 import 'package:loan_ranger/src/features/calculator/application/providers/calculator_provider.dart';
+import 'package:loan_ranger/src/features/calculator/application/states/loan_quote_state.dart';
 import 'package:loan_ranger/src/features/calculator/presentation/widgets/calculator_button.dart';
 import 'package:loan_ranger/src/theme/app_theme.dart';
 import 'package:provider/provider.dart';
@@ -221,7 +222,7 @@ class _ModernCalculatorState extends State<ModernCalculator> {
     // Wrap with KeyboardListener only on desktop
     return isDesktop
         ? KeyboardListener(
-            focusNode: _focusNode..requestFocus(),
+            focusNode: _focusNode,
             autofocus: true,
             onKeyEvent: (event) =>
                 _handleKeyPress(event, displayProvider, calculatorProvider),
@@ -387,11 +388,18 @@ class _DisplayCard extends StatelessWidget {
                         )
                       : '--',
                   isSet: calc.interestRate != null,
-                  onTap: () => _setFromDisplay(
-                    context,
-                    'Rate',
-                    (v) => calc.setInterestRate(value: v),
-                  ),
+                  onTap: () {
+                    final parsed = double.tryParse(display.displayValue);
+                    if (parsed != null && parsed != 0) {
+                      _setFromDisplay(
+                        context,
+                        'Rate',
+                        (v) => calc.setInterestRate(value: v),
+                      );
+                    } else {
+                      calc.calculateInterestRate();
+                    }
+                  },
                   onLongPress: calc.interestRate != null
                       ? () {
                           _showChipOptions(
@@ -422,7 +430,7 @@ class _DisplayCard extends StatelessWidget {
                 _StatChip(
                   label: 'Term',
                   value: calc.termYears != null
-                      ? '${calc.termYears!.toInt()}y'
+                      ? '${CurrencyFormatter.formatNumber(calc.termYears, decimals: calc.termYears == calc.termYears!.roundToDouble() ? 0 : 1)}y'
                       : '--',
                   isSet: calc.termYears != null,
                   onTap: () {
@@ -441,10 +449,12 @@ class _DisplayCard extends StatelessWidget {
                   },
                   onLongPress: calc.termYears != null
                       ? () {
+                          final formattedTerm =
+                              '${CurrencyFormatter.formatNumber(calc.termYears, decimals: calc.termYears == calc.termYears!.roundToDouble() ? 0 : 1)}y';
                           _showChipOptions(
                             context,
                             'Term',
-                            '${calc.termYears!.toInt()}y',
+                            formattedTerm,
                             calc.termYears!,
                             display,
                           );
@@ -529,20 +539,25 @@ class _DisplayCard extends StatelessWidget {
   void _setFromDisplay(
     BuildContext context,
     String label,
-    void Function(double) setter,
-  ) {
+    void Function(double) setter, {
+    bool allowZero = false,
+  }) {
     final parsed = double.tryParse(display.displayValue);
-    if (parsed != null && parsed != 0) {
+    final canAssign =
+        parsed != null && (parsed != 0 || (allowZero && display.hasTypedInput));
+    if (canAssign) {
       display.clear();
       setter(parsed);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('$label = ${formatAssignedValue(label, parsed)}'),
-          duration: const Duration(milliseconds: 800),
-          behavior: SnackBarBehavior.floating,
-          margin: const EdgeInsets.only(bottom: 80, left: 16, right: 16),
-        ),
-      );
+      if (calc.inputError == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('$label = ${formatAssignedValue(label, parsed)}'),
+            duration: const Duration(milliseconds: 800),
+            behavior: SnackBarBehavior.floating,
+            margin: const EdgeInsets.only(bottom: 80, left: 16, right: 16),
+          ),
+        );
+      }
     }
   }
 
@@ -568,6 +583,97 @@ class _DisplayCard extends StatelessWidget {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
+      builder: (sheetContext) => Consumer<CalculatorProvider>(
+        builder: (context, liveProvider, _) => Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Payment Options',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 16),
+              SwitchListTile(
+                title: const Text('Interest Only Payment'),
+                subtitle: Text(
+                  liveProvider.isInterestOnly
+                      ? 'Calculating interest-only payment'
+                      : 'Standard P&I payment',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                value: liveProvider.isInterestOnly,
+                onChanged: (_) => liveProvider.toggleInterestOnly(),
+                activeTrackColor: const Color(0xFF7B68EE),
+              ),
+              const Divider(height: 24),
+              TextButton.icon(
+                icon: const Icon(Icons.info_outline),
+                label: const Text('View PITI Breakdown'),
+                onPressed: () {
+                  Navigator.pop(sheetContext);
+                  _showPitiBreakdown(context, liveProvider);
+                },
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showPitiBreakdown(BuildContext context, CalculatorProvider provider) {
+    final payment = provider.payment;
+    final monthlyTax = (provider.propertyTax ?? 0) / 12;
+    final monthlyIns = (provider.homeInsurance ?? 0) / 12;
+    final monthlyPmi = (provider.mortgageInsurance ?? 0) / 12;
+    final monthlyHoa = provider.monthlyExpenses ?? 0;
+    final totalPiti =
+        (payment ?? 0) + monthlyTax + monthlyIns + monthlyPmi + monthlyHoa;
+
+    Widget row(String label, double? val, {bool isTotal = false}) {
+      final formatted = val != null && val > 0
+          ? CurrencyFormatter.formatCurrency(val)
+          : '--';
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: isTotal ? 16 : 14,
+                fontWeight: isTotal ? FontWeight.bold : FontWeight.normal,
+              ),
+            ),
+            Text(
+              formatted,
+              style: TextStyle(
+                fontSize: isTotal ? 18 : 14,
+                fontWeight: isTotal ? FontWeight.bold : FontWeight.w500,
+                color: isTotal ? Theme.of(context).colorScheme.primary : null,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
       builder: (context) => Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -575,27 +681,25 @@ class _DisplayCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Payment Options',
+              'PITI Breakdown',
               style: Theme.of(
                 context,
               ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 16),
-            SwitchListTile(
-              title: const Text('Interest Only Payment'),
-              subtitle: Text(
-                provider.isInterestOnly
-                    ? 'Calculating interest-only payment'
-                    : 'Standard P&I payment',
-                style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-              ),
-              value: provider.isInterestOnly,
-              onChanged: (value) {
-                provider.toggleInterestOnly();
-              },
-              activeTrackColor: const Color(0xFF7B68EE),
+            row(
+              provider.isInterestOnly
+                  ? 'Interest Only'
+                  : 'Principal & Interest',
+              payment,
             ),
+            row('Property Tax', monthlyTax),
+            row('Home Insurance', monthlyIns),
+            if (monthlyPmi > 0) row('Mortgage Insurance', monthlyPmi),
+            if (monthlyHoa > 0) row('HOA/Expenses', monthlyHoa),
+            const Divider(height: 24),
+            row('Total Monthly', totalPiti, isTotal: true),
             const SizedBox(height: 8),
           ],
         ),
@@ -861,13 +965,18 @@ class _SecondaryFieldsRow extends StatelessWidget {
                 context,
                 'Down Pmt',
                 (v) => calc.setDownPayment(value: v),
+                allowZero: true,
               ),
               onLongPress: downPayment != null
                   ? () {
                       _showChipOptions(
                         context,
                         'Down Payment',
-                        CurrencyFormatter.formatCurrency(downPayment),
+                        LoanQuoteState.formatDownPaymentDisplay(
+                          downPayment: downPayment,
+                          price: calc.price,
+                          loanAmount: calc.loanAmount,
+                        ),
                         downPayment,
                         display,
                       );
@@ -898,6 +1007,7 @@ class _SecondaryFieldsRow extends StatelessWidget {
             context,
             'Tax/yr',
             (v) => calc.setPropertyTax(value: v),
+            allowZero: true,
           ),
           onLongPress: calc.propertyTax != null
               ? () {
@@ -930,6 +1040,7 @@ class _SecondaryFieldsRow extends StatelessWidget {
             context,
             'Ins/yr',
             (v) => calc.setHomeInsurance(value: v),
+            allowZero: true,
           ),
           onLongPress: calc.homeInsurance != null
               ? () {
@@ -962,6 +1073,7 @@ class _SecondaryFieldsRow extends StatelessWidget {
             context,
             'HOA/mo',
             (v) => calc.setMonthlyExpenses(value: v),
+            allowZero: true,
           ),
           onLongPress: calc.monthlyExpenses != null
               ? () {
@@ -993,20 +1105,25 @@ class _SecondaryFieldsRow extends StatelessWidget {
   void _setFromDisplay(
     BuildContext context,
     String label,
-    void Function(double) setter,
-  ) {
+    void Function(double) setter, {
+    bool allowZero = false,
+  }) {
     final parsed = double.tryParse(display.displayValue);
-    if (parsed != null && parsed != 0) {
+    final canAssign =
+        parsed != null && (parsed != 0 || (allowZero && display.hasTypedInput));
+    if (canAssign) {
       display.clear();
       setter(parsed);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('$label = ${formatAssignedValue(label, parsed)}'),
-          duration: const Duration(milliseconds: 800),
-          behavior: SnackBarBehavior.floating,
-          margin: const EdgeInsets.only(bottom: 80, left: 16, right: 16),
-        ),
-      );
+      if (calc.inputError == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('$label = ${formatAssignedValue(label, parsed)}'),
+            duration: const Duration(milliseconds: 800),
+            behavior: SnackBarBehavior.floating,
+            margin: const EdgeInsets.only(bottom: 80, left: 16, right: 16),
+          ),
+        );
+      }
     }
   }
 }

@@ -195,10 +195,14 @@ int? _estimateMiDropMonth(CalculationEntry entry) {
   final double? payment = entry.monthlyPayment;
 
   if (price == null ||
+      price <= 0 ||
       loanAmount == null ||
+      loanAmount <= 0 ||
       rate == null ||
       termYears == null ||
-      payment == null) {
+      termYears <= 0 ||
+      payment == null ||
+      payment <= 0) {
     return null;
   }
 

@@ -19,8 +19,11 @@ class QualificationService {
     double monthlyDebt = 0,
     double monthlyEscrows = 0,
   }) {
-    if (annualIncome <= 0 || interestRate <= 0 || termYears <= 0) {
-      return CalcResult.failure('Incomplete rate/term/income data');
+    if (annualIncome <= 0 ||
+        interestRate <= 0 ||
+        termYears <= 0 ||
+        monthlyDebt < 0) {
+      return CalcResult.failure('Incomplete or invalid rate/term/income data');
     }
 
     if (ratio.housingRatio <= 0 && ratio.debtRatio <= 0) {

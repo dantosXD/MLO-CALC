@@ -2,6 +2,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:loan_ranger/src/core/utils/formatters.dart';
 import 'package:loan_ranger/src/features/nlp/application/providers/nlp_settings_provider.dart';
 import 'package:loan_ranger/src/features/nlp/domain/services/nlp_calculator_service.dart';
 import 'package:provider/provider.dart';
@@ -70,27 +71,92 @@ class _RentVsBuyScreenState extends State<RentVsBuyScreen> {
     super.dispose();
   }
 
+  double? _parseNumber(TextEditingController c) =>
+      CurrencyFormatter.parseCurrency(c.text.trim());
+
+  void _showValidationError(String message) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
   void _calculate() {
+    final homePrice = _parseNumber(_homePriceController);
+    final downPaymentPct = _parseNumber(_downPaymentController);
+    final interestRate = _parseNumber(_interestRateController);
+    final termYears = _parseNumber(_termController);
+    final propertyTaxRate = _parseNumber(_propertyTaxController);
+    final homeInsuranceAnnual = _parseNumber(_homeInsuranceController);
+    final hoaMonthly = _parseNumber(_hoaController);
+    final maintenancePct = _parseNumber(_maintenanceController);
+    final closingCostsPct = _parseNumber(_closingCostsController);
+    final pmiRate = _parseNumber(_pmiRateController);
+    final monthlyRent = _parseNumber(_monthlyRentController);
+    final annualRentIncrease = _parseNumber(_rentIncreaseController);
+    final rentersInsurance = _parseNumber(_rentersInsuranceController);
+    final homeAppreciation = _parseNumber(_appreciationController);
+    final investmentReturn = _parseNumber(_investmentReturnController);
+    final marginalTaxRate = _parseNumber(_taxRateController);
+
+    if (homePrice == null || homePrice <= 0) {
+      _showValidationError('Home price must be greater than \$0.');
+      return;
+    }
+    if (downPaymentPct == null || downPaymentPct < 0 || downPaymentPct > 100) {
+      _showValidationError('Down payment must be between 0% and 100%.');
+      return;
+    }
+    if (interestRate == null || interestRate < 0 || interestRate > 100) {
+      _showValidationError('Interest rate must be between 0% and 100%.');
+      return;
+    }
+    if (termYears == null || termYears <= 0 || termYears > 50) {
+      _showValidationError('Loan term must be between 1 and 50 years.');
+      return;
+    }
+    if (propertyTaxRate == null ||
+        propertyTaxRate < 0 ||
+        homeInsuranceAnnual == null ||
+        homeInsuranceAnnual < 0 ||
+        hoaMonthly == null ||
+        hoaMonthly < 0 ||
+        maintenancePct == null ||
+        maintenancePct < 0 ||
+        closingCostsPct == null ||
+        closingCostsPct < 0 ||
+        pmiRate == null ||
+        pmiRate < 0 ||
+        monthlyRent == null ||
+        monthlyRent < 0 ||
+        annualRentIncrease == null ||
+        rentersInsurance == null ||
+        rentersInsurance < 0 ||
+        homeAppreciation == null ||
+        investmentReturn == null ||
+        marginalTaxRate == null ||
+        marginalTaxRate < 0 ||
+        marginalTaxRate > 100) {
+      _showValidationError('Please enter valid numeric values for all fields.');
+      return;
+    }
+
     final inputs = RentVsBuyInputs(
-      homePrice: double.tryParse(_homePriceController.text) ?? 400000,
-      downPaymentPercent: double.tryParse(_downPaymentController.text) ?? 20,
-      interestRate: double.tryParse(_interestRateController.text) ?? 6.5,
-      termYears: double.tryParse(_termController.text) ?? 30,
-      propertyTaxRate: double.tryParse(_propertyTaxController.text) ?? 1.2,
-      homeInsuranceAnnual:
-          double.tryParse(_homeInsuranceController.text) ?? 1800,
-      hoaMonthly: double.tryParse(_hoaController.text) ?? 0,
-      maintenancePercent: double.tryParse(_maintenanceController.text) ?? 1,
-      closingCostsPercent: double.tryParse(_closingCostsController.text) ?? 3,
-      pmiRate: double.tryParse(_pmiRateController.text) ?? 0.5,
-      monthlyRent: double.tryParse(_monthlyRentController.text) ?? 2000,
-      annualRentIncrease: double.tryParse(_rentIncreaseController.text) ?? 3,
-      rentersInsuranceMonthly:
-          double.tryParse(_rentersInsuranceController.text) ?? 25,
-      homeAppreciationRate: double.tryParse(_appreciationController.text) ?? 3,
-      investmentReturnRate:
-          double.tryParse(_investmentReturnController.text) ?? 7,
-      marginalTaxRate: double.tryParse(_taxRateController.text) ?? 22,
+      homePrice: homePrice,
+      downPaymentPercent: downPaymentPct,
+      interestRate: interestRate,
+      termYears: termYears,
+      propertyTaxRate: propertyTaxRate,
+      homeInsuranceAnnual: homeInsuranceAnnual,
+      hoaMonthly: hoaMonthly,
+      maintenancePercent: maintenancePct,
+      closingCostsPercent: closingCostsPct,
+      pmiRate: pmiRate,
+      monthlyRent: monthlyRent,
+      annualRentIncrease: annualRentIncrease,
+      rentersInsuranceMonthly: rentersInsurance,
+      homeAppreciationRate: homeAppreciation,
+      investmentReturnRate: investmentReturn,
+      marginalTaxRate: marginalTaxRate,
       analysisYears: _analysisYears,
     );
 
@@ -387,8 +453,12 @@ class _RentVsBuyScreenState extends State<RentVsBuyScreen> {
                               ),
                             )
                             .toList(),
-                        onChanged: (v) =>
-                            setState(() => _analysisYears = v ?? 10),
+                        onChanged: (v) {
+                          setState(() => _analysisYears = v ?? 10);
+                          if (_result != null) {
+                            _calculate();
+                          }
+                        },
                       ),
                     ),
                   ],
@@ -403,6 +473,7 @@ class _RentVsBuyScreenState extends State<RentVsBuyScreen> {
 
   Widget _buildResultsSummary(RentVsBuyCalculation result) {
     final theme = Theme.of(context);
+    final isEqual = result.monthlySavings.abs() < 0.01;
     final isBuyingBetter = result.buyingIsBetter;
 
     return Card(
@@ -422,7 +493,11 @@ class _RentVsBuyScreenState extends State<RentVsBuyScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              isBuyingBetter ? 'Buying is Better' : 'Renting May Be Better',
+              isEqual
+                  ? 'Monthly Costs Are Equal'
+                  : (isBuyingBetter
+                        ? 'Buying is Better'
+                        : 'Renting May Be Better'),
               style: theme.textTheme.headlineSmall?.copyWith(
                 fontWeight: FontWeight.bold,
                 color: isBuyingBetter
@@ -432,14 +507,16 @@ class _RentVsBuyScreenState extends State<RentVsBuyScreen> {
             ),
             const SizedBox(height: 8),
             Text(
-              isBuyingBetter
-                  ? 'You save ${_currency.format(result.monthlySavings.abs())}/month by buying'
-                  : 'You save ${_currency.format(result.monthlySavings.abs())}/month by renting',
+              isEqual
+                  ? 'Monthly net cost is equal between buying and renting'
+                  : (isBuyingBetter
+                        ? 'You save ${_currency.format(result.monthlySavings.abs())}/month by buying'
+                        : 'You save ${_currency.format(result.monthlySavings.abs())}/month by renting'),
               style: theme.textTheme.titleMedium,
             ),
             const SizedBox(height: 4),
             Text(
-              'Break-even: ${_formatBreakEven(result.breakEvenMonths)}',
+              'Break-even: ${_formatBreakEven(result)}',
               style: theme.textTheme.bodyMedium,
             ),
           ],
@@ -448,8 +525,15 @@ class _RentVsBuyScreenState extends State<RentVsBuyScreen> {
     );
   }
 
-  String _formatBreakEven(int months) {
+  String _formatBreakEven(RentVsBuyCalculation result) {
+    final months = result.breakEvenMonths;
     if (months <= 0) return 'Immediately';
+    if (!result.buyingIsBetter &&
+        result.projections.isNotEmpty &&
+        !result.projections.last.buyingAhead &&
+        months >= result.inputs.analysisYears * 12) {
+      return 'Not within ${result.inputs.analysisYears} years';
+    }
     final years = months ~/ 12;
     final remainingMonths = months % 12;
     if (years == 0) return '$remainingMonths months';

@@ -187,7 +187,9 @@ class DtiValidator {
     final warnings = <ValidationWarning>[];
 
     // Check front-end
-    if (frontEndLimit != null && frontEndDti > frontEndLimit + _dtiEpsilon) {
+    if (frontEndLimit != null &&
+        frontEndLimit > 0 &&
+        frontEndDti > frontEndLimit + _dtiEpsilon) {
       warnings.add(
         ValidationWarning(
           message:
@@ -200,7 +202,9 @@ class DtiValidator {
     }
 
     // Check back-end
-    if (backEndLimit != null && backEndDti > backEndLimit + _dtiEpsilon) {
+    if (backEndLimit != null &&
+        backEndLimit > 0 &&
+        backEndDti > backEndLimit + _dtiEpsilon) {
       warnings.add(
         ValidationWarning(
           message:

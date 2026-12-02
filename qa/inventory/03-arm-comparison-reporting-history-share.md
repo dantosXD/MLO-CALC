@@ -45,12 +45,11 @@ Default scenario values are hardcoded in the provider (`arm_wizard_provider.dart
 - Payment per period is recalculated as a fresh amortizing payment over the *remaining* balance/months at the *current* rate (re-amortization, not just interest swap) — `:38-44,116-131`.
 - Zero-rate periods pay balance evenly (`:122-124`).
 - Final month of a period/loan forces `principalPaid = balance` to zero out rounding drift (`:60-66`).
-- Rate adjustment (`_nextRate`, `:133-161`):
-  1. `delta = adjustment`; clamp to `±periodicCap` **only if `periodicCap > 0`** (`:142-144`) — a periodic cap of exactly `0` is treated as "unset"/unlimited, not "no adjustment allowed."
+- Rate adjustment (`_nextRate`, `:133-163`):
+  1. `delta = adjustment`; clamp to `±periodicCap` **only if `periodicCap > 0`** (`:142-144`) — a periodic cap of `0` is treated as "unset"/unlimited.
   2. `nextRate = current + delta`.
-  3. Clamp to `lifetimeCap` **only if `lifetimeCap > 0`** (`:148-150`) — same "0 means unset" trap.
-  4. Clamp to `lifetimeFloor` unconditionally, `nextRate < lifetimeFloor → lifetimeFloor` (`:152-154`) — this runs *after* the lifetime-cap clamp, so a misconfigured `lifetimeFloor > lifetimeCap` will push the rate back **above** the cap.
-  5. Final floor at 0 (`:156-158`).
+  3. Clamp to `lifetimeFloor` (`nextRate < lifetimeFloor → lifetimeFloor`, `:150-152`) *before* `lifetimeCap` (`lifetimeCap > 0 && nextRate > lifetimeCap → lifetimeCap`, `:154-156`) so the cap is always the hard ceiling.
+  4. Final floor at 0 (`:158-160`).
 - Loop terminates on `monthsRemaining<=0` or balance effectively zero (`DecimalUtils.isEffectivelyZero`, `lib/src/core/utils/decimal_utils.dart:67`); rounding via `roundToCents`/`roundToDecimal` (`decimal_utils.dart:19-26`).
 
 ### 1.6 States
@@ -130,9 +129,8 @@ Projection cache keyed by `entry.id|rateDelta|termDelta|dpDelta` (3-decimal stri
 
 ## 3. Reporting / PDF
 
-### 3.1 Entry points (two independent, divergent paths)
-- **Reachable path**: Analysis screen → Advanced Tools → "Generate Report" → `_generateReport` (`lib/src/features/analysis/presentation/screens/analysis_screen.dart:370-386`). Guards on `provider.loanAmount == null` with a SnackBar ("Calculate a loan first…") before generating (`:374-381`). On success calls `Printing.sharePdf(...)` — this hands off to the OS share sheet; **there is no in-app preview for this path**.
-- **Unreachable/dead path**: `AppRouter.openReportPreview(provider)` generates the PDF then pushes `_PdfPreviewRoute`, an in-app `PdfPreview` widget (`app_router.dart:102-133`). Grep across `lib/` finds **no call site** for `openReportPreview` — this route appears to be dead code / not wired to any UI trigger.
+### 3.1 Entry point
+- **Live path**: Analysis screen → Advanced Tools → "PDF Report" → `_generateReport` (`lib/src/features/analysis/presentation/screens/analysis_screen.dart:124-125, 382-398`). Guards on `provider.loanAmount == null` with a SnackBar ("Calculate a loan first…") before generating. On success calls `Printing.sharePdf(...)`. (`AppRouter.openReportPreview` / `_PdfPreviewRoute` was removed from `app_router.dart`.)
 
 ### 3.2 Report contents — `lib/src/features/reporting/domain/services/report_service.dart`
 - Header: title + today's date (`DateFormat.yMMMd()`), optional "Prepared for: {clientName}" (`:44-67`) — `clientName` is never passed by the only live caller (`analysis_screen.dart:383` omits it), so this section never appears in practice.
@@ -188,8 +186,8 @@ Always-mounted primary tab (`FeatureCatalog.historyId`, pinned) — `lib/src/cor
 
 ### 4.4 Data model — `lib/src/core/models/calculation_history.dart`
 - `CalculationEntry` types: `payment | loanAmount | term | interestRate | qualification`, mapped to/from storage strings via `fromJsonValue`/`storageName` (`:11-71`); unrecognized/garbage `type` values silently default to `payment` (`:37-38`).
-- `CalculationHistory` in-memory list, `maxEntries = 100`, newest-first insert with truncation of anything beyond index 100 (`:556-566`).
-- `toJsonString()`/`fromJsonString()` round-trip the whole list as JSON (`:594-612`). **`fromJsonString` catches all exceptions and does nothing on failure** (`:602-611`) — critically, `_entries.clear()` runs *before* the per-item parse loop, so if entry N (N>0) throws (e.g. bad `timestamp` via `DateTime.parse`, or `id` missing), entries `0..N-1` remain added but the rest of the list — including anything that would have followed — is silently lost, with no error surfaced and no rollback to the prior in-memory state.
+- `CalculationHistory` in-memory list, `maxEntries = 100`, newest-first insert with truncation beyond index 100 (`:562-573`).
+- `toJsonString()`/`fromJsonString()` round-trip (`:601-629`): top-level decode failures preserve existing `_entries`, each item parses in its own `try/catch` (skipping corrupt entries), and `_entries` swaps atomically after parsing (`parsed.take(maxEntries)`). Still silent (no user notification).
 
 ### 4.5 Persistence / autosave flow
 - `HistoryController` wraps `CalculationHistory`, exposes `addQuoteEntry`/`addQualificationEntry`/`remove`/`clear`/`replaceFromJson`/`toJsonString`, all firing `notifyListeners()` (`lib/src/features/calculator/application/controllers/history_controller.dart:1-86`).
@@ -225,18 +223,18 @@ Always-mounted primary tab (`FeatureCatalog.historyId`, pinned) — `lib/src/cor
 
 ## 5. Share
 
-### 5.1 Entry point
-`ShareQuoteDialog.show(context, data, borrowerName?, scenarioName?, title?)` — a modal `AlertDialog` (`lib/src/features/share/presentation/dialogs/share_quote_dialog.dart:29-49`). Reached today from the Comparison screen's per-scenario share bottom sheet (`comparison_screen.dart:64-70`); `QuoteShareData` can be built from either a `CalculationEntry` (`quote_share_data.dart:60-82`) or a live `LoanParametersReadModel` (`:34-58`).
+### 5.1 Entry points
+`ShareQuoteDialog.show(context, data, borrowerName?, scenarioName?, title?)` — a modal `AlertDialog` (`lib/src/features/share/presentation/dialogs/share_quote_dialog.dart:31-47`). Reached from **both** the main AppBar on the Calculator tab (`lib/main.dart:313-333`, `scenarioName: 'Quick Quote'`) and the Comparison screen's per-scenario share bottom sheet (`comparison_screen.dart:64-70`).
 
-### 5.2 Inputs
+### 5.2 Inputs & AI Pitch
 | Field | Type | Notes |
 |---|---|---|
-| Borrower (optional) | text | seeds `{{borrower_name}}` token, re-renders template live via `_reapplyIfSafe` (`:96-100,118-143,485-506`) |
+| Borrower (optional) | text | seeds `{{borrower_name}}` token, re-renders template live via `_reapplyIfSafe` (`:96-100,121-146`) |
 | Scenario (optional) | text | seeds `{{scenario_name}}` token, same live-reapply behavior |
-| Share via | segmented control (compact: dropdown) | `ShareChannel`: Share / Copy / Text / Email / Image (`:675-793`) |
-| Template | dropdown | from `ShareTemplatesProvider.allTemplates` (defaults + custom), selecting re-renders body/subject (`:545-573`) |
-| Subject | text | only shown for Email/Share/Screenshot channels (`:592-602`) |
-| Message (body) | multiline text | freely editable after template render (`:607-615`) |
+| Share via | segmented control (compact: dropdown) | `ShareChannel`: Share / Copy / Text / Email / Image (`:754-873`) |
+| Template | dropdown | from `ShareTemplatesProvider.allTemplates` (defaults + custom), selecting re-renders body/subject |
+| Subject | text | only shown for Email/Share/Screenshot channels |
+| Message (body) | multiline text | freely editable after template render; **"✨ AI Client Pitch"** button prepends AI/template pitch (`:261-315, 649-665`) |
 
 ### 5.3 Buttons / actions
 - "Edit template" → dialog to edit name/subject/body of the *current* template; saving upserts a new custom template (id `custom_{slug(name)}`) and switches the channel to it (`:145-256`).
@@ -255,9 +253,8 @@ Always-mounted primary tab (`FeatureCatalog.historyId`, pinned) — `lib/src/cor
 - All branches funnel into a single try/catch; on success the dialog pops and shows a SnackBar ("Copied to clipboard" or "Ready to send"); on failure `_error` is set and shown inline, dialog stays open (`:420-439`).
 
 ### 5.5 Template rendering — `lib/src/features/share/domain/services/share_template_renderer.dart`
-- Token substitution is literal `{{key}}` (double braces) replace-all per token (`:2-6`).
-- Any leftover `{{...}}` (unknown token) is stripped via regex (`:8`).
-- Trailing whitespace before newlines collapsed, 3+ consecutive newlines collapsed to 2, final trim (`:9-12`).
+- Canonical placeholder helper `ShareTemplateRenderer.placeholder(key) => '{{$key}}'` shared with `_PlaceholdersHelp` chips (`share_quote_dialog.dart:916, 965`).
+- Token substitution replaces `{{key}}`, strips leftover unknown `{{...}}`, collapses empty `|` separators (`:14-17`), collapses trailing spaces/excess newlines, and trims (`:18-21`).
 
 ### 5.6 Tokens — `lib/src/features/share/domain/models/quote_share_data.dart:84-147`
 Includes `borrower_name`, `scenario_name`, `loan_amount`, `interest_rate`, `term_years`, `pi_payment`, `piti_payment`, `monthly_tax/insurance/mi/hoa`, `cash_to_close`, `price`, `down_payment`, plus MLO identity tokens `mlo_name/nmls/company/phone/email` and `disclaimer`, sourced from `MloProfileProvider.toTokenMap()` (`lib/src/features/settings/domain/providers/mlo_profile_provider.dart:143-152`). Any unset field yields an **empty string token**, not a stripped placeholder — since the key exists in the map, the "unknown token" cleanup regex never fires for it.

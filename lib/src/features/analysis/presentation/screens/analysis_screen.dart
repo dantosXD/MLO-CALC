@@ -9,6 +9,7 @@ import 'package:loan_ranger/src/features/calculator/presentation/widgets/closing
 import 'package:loan_ranger/src/features/nlp/application/providers/nlp_settings_provider.dart';
 import 'package:loan_ranger/src/features/nlp/domain/services/nlp_calculator_service.dart';
 import 'package:loan_ranger/src/features/reporting/domain/services/report_service.dart';
+import 'package:loan_ranger/src/features/settings/domain/providers/mlo_profile_provider.dart';
 import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 
@@ -22,7 +23,14 @@ class AnalysisScreen extends StatefulWidget {
 class _AnalysisScreenState extends State<AnalysisScreen> {
   final _balloonYearsController = TextEditingController();
   double? _balloonBalance;
+  double? _calculatedBalloonYears;
+  String? _balloonFingerprint;
   Map<String, double>? _biWeeklyResults;
+  String? _biWeeklyFingerprint;
+  bool _isGeneratingReport = false;
+
+  String _loanFingerprint(CalculatorProvider provider) =>
+      '${provider.loanAmount}|${provider.interestRate}|${provider.termYears}|${provider.payment}|${provider.isInterestOnly}';
 
   @override
   void dispose() {
@@ -40,342 +48,398 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
         calculatorProvider.amortizationController,
         calculatorProvider.qualificationController,
       ]),
-      builder: (context, _) => SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            // Loan Summary Card
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Current Loan',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 16),
-                    _InfoRow(
-                      label: 'Loan Amount',
-                      value: calculatorProvider.loanAmount != null
-                          ? CurrencyFormatter.formatCurrency(
-                              calculatorProvider.loanAmount,
-                            )
-                          : 'Not set',
-                    ),
-                    const SizedBox(height: 8),
-                    _InfoRow(
-                      label: 'Interest Rate',
-                      value: calculatorProvider.interestRate != null
-                          ? CurrencyFormatter.formatPercent(
-                              calculatorProvider.interestRate,
-                              decimals: 3,
-                            )
-                          : 'Not set',
-                    ),
-                    const SizedBox(height: 8),
-                    _InfoRow(
-                      label: 'Term',
-                      value: calculatorProvider.termYears != null
-                          ? CurrencyFormatter.formatYears(
-                              calculatorProvider.termYears,
-                            )
-                          : 'Not set',
-                    ),
-                    const SizedBox(height: 8),
-                    _InfoRow(
-                      label: 'Monthly Payment',
-                      value: calculatorProvider.payment != null
-                          ? CurrencyFormatter.formatCurrency(
-                              calculatorProvider.payment,
-                            )
-                          : 'Not set',
-                    ),
-                    const SizedBox(height: 8),
-                    _InfoRow(
-                      label: 'Closing Costs',
-                      value: CurrencyFormatter.formatCurrency(
-                        calculatorProvider.closingCosts.total,
+      builder: (context, _) {
+        final currentFingerprint = _loanFingerprint(calculatorProvider);
+        final activeBalloonBalance = _balloonFingerprint == currentFingerprint
+            ? _balloonBalance
+            : null;
+        final activeBiWeeklyResults = _biWeeklyFingerprint == currentFingerprint
+            ? _biWeeklyResults
+            : null;
+        return SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Loan Summary Card
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Current Loan',
+                        style: Theme.of(context).textTheme.titleLarge,
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    _InfoRow(
-                      label: 'Cash to Close',
-                      value: CurrencyFormatter.formatCurrency(
-                        calculatorProvider.cashToClose,
+                      const SizedBox(height: 16),
+                      _InfoRow(
+                        label: 'Loan Amount',
+                        value: calculatorProvider.loanAmount != null
+                            ? CurrencyFormatter.formatCurrency(
+                                calculatorProvider.loanAmount,
+                              )
+                            : 'Not set',
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 8),
+                      _InfoRow(
+                        label: 'Interest Rate',
+                        value: calculatorProvider.interestRate != null
+                            ? CurrencyFormatter.formatPercent(
+                                calculatorProvider.interestRate,
+                                decimals: 3,
+                              )
+                            : 'Not set',
+                      ),
+                      const SizedBox(height: 8),
+                      _InfoRow(
+                        label: 'Term',
+                        value: calculatorProvider.termYears != null
+                            ? CurrencyFormatter.formatYears(
+                                calculatorProvider.termYears,
+                              )
+                            : 'Not set',
+                      ),
+                      const SizedBox(height: 8),
+                      _InfoRow(
+                        label: 'Monthly Payment',
+                        value: calculatorProvider.payment != null
+                            ? CurrencyFormatter.formatCurrency(
+                                calculatorProvider.payment,
+                              )
+                            : 'Not set',
+                      ),
+                      const SizedBox(height: 8),
+                      _InfoRow(
+                        label: 'Closing Costs',
+                        value: CurrencyFormatter.formatCurrency(
+                          calculatorProvider.closingCosts.total,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      _InfoRow(
+                        label: 'Cash to Close',
+                        value: CurrencyFormatter.formatCurrency(
+                          calculatorProvider.cashToClose,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
 
-            const SizedBox(height: 24),
+              const SizedBox(height: 24),
 
-            _AdvancedToolsCard(
-              onLaunchArm: () => _openArmWizard(context),
-              onFutureValue: () =>
-                  _showFutureValueSheet(context, calculatorProvider),
-              onApr: () => _showAprSheet(context, calculatorProvider),
-              onRentVsBuy: () => _openRentVsBuy(context),
-              onClosingCosts: () => _openClosingCosts(context),
-              onGenerateReport: () async =>
-                  _generateReport(context, calculatorProvider),
-            ),
+              _AdvancedToolsCard(
+                onLaunchArm: () => _openArmWizard(context),
+                onFutureValue: () =>
+                    _showFutureValueSheet(context, calculatorProvider),
+                onApr: () => _showAprSheet(context, calculatorProvider),
+                onRentVsBuy: () => _openRentVsBuy(context),
+                onClosingCosts: () => _openClosingCosts(context),
+                onGenerateReport: () async =>
+                    _generateReport(context, calculatorProvider),
+              ),
 
-            const SizedBox(height: 24),
+              const SizedBox(height: 24),
 
-            // Balloon Payment Card
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.calculate,
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Balloon Payment Calculator',
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'Calculate the remaining balance after a specified number of years.',
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      controller: _balloonYearsController,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(
-                        labelText: 'Years',
-                        border: OutlineInputBorder(),
-                        helperText: 'Number of years before balloon payment',
+              // Balloon Payment Card
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.calculate,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Balloon Payment Calculator',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                        ],
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                        onPressed:
-                            calculatorProvider.loanAmount != null &&
-                                calculatorProvider.interestRate != null &&
-                                calculatorProvider.termYears != null
-                            ? () {
-                                final years = double.tryParse(
-                                  _balloonYearsController.text,
-                                );
-                                final balloonError = balloonYearsError(
-                                  years,
-                                  calculatorProvider.termYears!,
-                                );
-                                if (balloonError == null) {
-                                  setState(() {
-                                    _balloonBalance = calculatorProvider
-                                        .calculateRemainingBalance(years!);
-                                  });
-                                } else {
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text(balloonError)),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Calculate the remaining balance after a specified number of years.',
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: _balloonYearsController,
+                        keyboardType: TextInputType.number,
+                        decoration: const InputDecoration(
+                          labelText: 'Years',
+                          border: OutlineInputBorder(),
+                          helperText: 'Number of years before balloon payment',
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          onPressed:
+                              calculatorProvider.loanAmount != null &&
+                                  calculatorProvider.interestRate != null &&
+                                  calculatorProvider.termYears != null
+                              ? () {
+                                  final years = double.tryParse(
+                                    _balloonYearsController.text,
                                   );
+                                  final balloonError = balloonYearsError(
+                                    years,
+                                    calculatorProvider.termYears!,
+                                  );
+                                  if (balloonError == null) {
+                                    setState(() {
+                                      _balloonBalance = calculatorProvider
+                                          .calculateRemainingBalance(years!);
+                                      _calculatedBalloonYears = years;
+                                      _balloonFingerprint = _loanFingerprint(
+                                        calculatorProvider,
+                                      );
+                                    });
+                                  } else {
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text(balloonError)),
+                                    );
+                                  }
                                 }
-                              }
-                            : null,
-                        icon: const Icon(Icons.calculate),
-                        label: const Text('Calculate Balloon Payment'),
-                      ),
-                    ),
-                    if (_balloonBalance != null) ...[
-                      const SizedBox(height: 16),
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: Theme.of(context).colorScheme.primaryContainer,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Column(
-                          children: [
-                            Text(
-                              'Remaining Balance',
-                              style: Theme.of(context).textTheme.titleSmall
-                                  ?.copyWith(
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onPrimaryContainer,
-                                  ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              CurrencyFormatter.formatCurrency(_balloonBalance),
-                              style: Theme.of(context).textTheme.headlineMedium
-                                  ?.copyWith(
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onPrimaryContainer,
-                                    fontWeight: FontWeight.bold,
-                                  ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'after ${_balloonYearsController.text} years',
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.onPrimaryContainer,
-                                  ),
-                            ),
-                          ],
+                              : null,
+                          icon: const Icon(Icons.calculate),
+                          label: const Text('Calculate Balloon Payment'),
                         ),
                       ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 24),
-
-            // Bi-Weekly Payment Card
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.calendar_today,
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
-                        const SizedBox(width: 8),
-                        Text(
-                          'Bi-Weekly Payment Analysis',
-                          style: Theme.of(context).textTheme.titleLarge,
+                      if (activeBalloonBalance != null) ...[
+                        const SizedBox(height: 16),
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.primaryContainer,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Column(
+                            children: [
+                              Text(
+                                'Remaining Balance',
+                                style: Theme.of(context).textTheme.titleSmall
+                                    ?.copyWith(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onPrimaryContainer,
+                                    ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                CurrencyFormatter.formatCurrency(
+                                  activeBalloonBalance,
+                                ),
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .headlineMedium
+                                    ?.copyWith(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onPrimaryContainer,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'after ${CurrencyFormatter.formatYears(_calculatedBalloonYears)}',
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onPrimaryContainer,
+                                    ),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      'See how bi-weekly payments can save you money and reduce your loan term.',
-                      style: Theme.of(context).textTheme.bodyMedium,
-                    ),
-                    const SizedBox(height: 16),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton.icon(
-                        onPressed:
-                            calculatorProvider.loanAmount != null &&
-                                calculatorProvider.interestRate != null &&
-                                calculatorProvider.payment != null
-                            ? () {
-                                setState(() {
-                                  _biWeeklyResults = calculatorProvider
-                                      .calculateBiWeeklyConversion();
-                                });
-                              }
-                            : null,
-                        icon: const Icon(Icons.analytics),
-                        label: const Text('Analyze Bi-Weekly Payments'),
-                      ),
-                    ),
-                    if (_biWeeklyResults != null &&
-                        _biWeeklyResults!.isNotEmpty) ...[
-                      const SizedBox(height: 16),
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: Theme.of(
-                            context,
-                          ).colorScheme.secondaryContainer,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            _ResultRow(
-                              label: 'Bi-Weekly Payment',
-                              value: CurrencyFormatter.formatCurrency(
-                                _biWeeklyResults!['biWeeklyPayment'],
-                              ),
-                              icon: Icons.payments,
-                            ),
-                            const Divider(height: 24),
-                            _ResultRow(
-                              label: 'New Loan Term',
-                              value: CurrencyFormatter.formatYears(
-                                _biWeeklyResults!['newTermYears'],
-                              ),
-                              icon: Icons.schedule,
-                            ),
-                            const Divider(height: 24),
-                            _ResultRow(
-                              label: 'Interest Saved',
-                              value: CurrencyFormatter.formatCurrency(
-                                _biWeeklyResults!['interestSaved'],
-                              ),
-                              icon: Icons.savings,
-                              valueColor: Colors.green,
-                            ),
-                            const SizedBox(height: 12),
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: Colors.green.withValues(alpha: 0.20),
-                                borderRadius: BorderRadius.circular(4),
-                              ),
-                              child: Row(
-                                children: [
-                                  const Icon(
-                                    Icons.info_outline,
-                                    size: 20,
-                                    color: Colors.green,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Expanded(
-                                    child: Text(
-                                      'Paying bi-weekly reduces your term by ${CurrencyFormatter.formatYears(calculatorProvider.termYears! - _biWeeklyResults!['newTermYears']!)}!',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        color: Colors.green,
-                                        fontWeight: FontWeight.w500,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
                     ],
-                  ],
+                  ),
                 ),
               ),
-            ),
 
-            const SizedBox(height: 24),
+              const SizedBox(height: 24),
 
-            // Rate Buy-Down & Points Break-Even Card
-            _PointsBreakEvenCard(
-              loanAmount: calculatorProvider.loanAmount,
-              currentRate: calculatorProvider.interestRate,
-              termYears: calculatorProvider.termYears,
-              currentPayment: calculatorProvider.payment,
-            ),
-          ],
-        ),
-      ),
+              // Bi-Weekly Payment Card
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.calendar_today,
+                            color: Theme.of(context).colorScheme.primary,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Bi-Weekly Payment Analysis',
+                            style: Theme.of(context).textTheme.titleLarge,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'See how bi-weekly payments can save you money and reduce your loan term.',
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                        width: double.infinity,
+                        child: ElevatedButton.icon(
+                          onPressed:
+                              calculatorProvider.loanAmount != null &&
+                                  calculatorProvider.interestRate != null &&
+                                  calculatorProvider.termYears != null &&
+                                  calculatorProvider.payment != null
+                              ? () {
+                                  setState(() {
+                                    _biWeeklyResults = calculatorProvider
+                                        .calculateBiWeeklyConversion();
+                                    _biWeeklyFingerprint = _loanFingerprint(
+                                      calculatorProvider,
+                                    );
+                                  });
+                                }
+                              : null,
+                          icon: const Icon(Icons.analytics),
+                          label: const Text('Analyze Bi-Weekly Payments'),
+                        ),
+                      ),
+                      if (activeBiWeeklyResults != null &&
+                          activeBiWeeklyResults.isNotEmpty) ...[
+                        const SizedBox(height: 16),
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.secondaryContainer,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _ResultRow(
+                                label: 'Bi-Weekly Payment',
+                                value: CurrencyFormatter.formatCurrency(
+                                  activeBiWeeklyResults['biWeeklyPayment'],
+                                ),
+                                icon: Icons.payments,
+                              ),
+                              const Divider(height: 24),
+                              _ResultRow(
+                                label: 'New Loan Term',
+                                value:
+                                    (activeBiWeeklyResults['newTermYears'] ??
+                                            0) >
+                                        0
+                                    ? CurrencyFormatter.formatYears(
+                                        activeBiWeeklyResults['newTermYears'],
+                                      )
+                                    : 'Does not pay off',
+                                icon: Icons.schedule,
+                              ),
+                              const Divider(height: 24),
+                              _ResultRow(
+                                label: 'Interest Saved',
+                                value: CurrencyFormatter.formatCurrency(
+                                  activeBiWeeklyResults['interestSaved'],
+                                ),
+                                icon: Icons.savings,
+                                valueColor:
+                                    (activeBiWeeklyResults['interestSaved'] ??
+                                            0) >
+                                        0
+                                    ? Colors.green
+                                    : null,
+                              ),
+                              const SizedBox(height: 12),
+                              if ((activeBiWeeklyResults['newTermYears'] ?? 0) >
+                                      0 &&
+                                  calculatorProvider.termYears != null &&
+                                  !calculatorProvider.isInterestOnly)
+                                Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: Colors.green.withValues(alpha: 0.20),
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      const Icon(
+                                        Icons.info_outline,
+                                        size: 20,
+                                        color: Colors.green,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          'Paying bi-weekly reduces your term by ${CurrencyFormatter.formatYears(math.max(0.0, calculatorProvider.termYears! - activeBiWeeklyResults['newTermYears']!))}!',
+                                          style: const TextStyle(
+                                            fontSize: 12,
+                                            color: Colors.green,
+                                            fontWeight: FontWeight.w500,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              else
+                                Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.surfaceContainerHighest,
+                                    borderRadius: BorderRadius.circular(4),
+                                  ),
+                                  child: Text(
+                                    calculatorProvider.isInterestOnly
+                                        ? 'Interest-only payment does not include scheduled principal; bi-weekly comparison uses P&I payoff acceleration.'
+                                        : 'Bi-weekly payment does not amortize under the current payment amount.',
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodySmall,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 24),
+
+              // Rate Buy-Down & Points Break-Even Card
+              _PointsBreakEvenCard(
+                loanAmount: calculatorProvider.loanAmount,
+                currentRate: calculatorProvider.interestRate,
+                termYears: calculatorProvider.termYears,
+                currentPayment: calculatorProvider.payment,
+                isInterestOnly: calculatorProvider.isInterestOnly,
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
@@ -383,6 +447,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
     BuildContext context,
     CalculatorProvider provider,
   ) async {
+    if (_isGeneratingReport) return;
     if (provider.loanAmount == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -392,9 +457,28 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
       return;
     }
 
-    final pdfData = await ReportService.generateLoanReport(provider: provider);
-    if (!context.mounted) return;
-    await Printing.sharePdf(bytes: pdfData, filename: 'loan-estimate.pdf');
+    setState(() => _isGeneratingReport = true);
+    try {
+      final mloProfile = Provider.of<MloProfileProvider?>(
+        context,
+        listen: false,
+      );
+      final pdfData = await ReportService.generateLoanReport(
+        provider: provider,
+        mloProfile: mloProfile,
+      );
+      if (!context.mounted) return;
+      await Printing.sharePdf(bytes: pdfData, filename: 'loan-summary.pdf');
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not generate PDF report: $e')),
+      );
+    } finally {
+      if (mounted) {
+        setState(() => _isGeneratingReport = false);
+      }
+    }
   }
 
   void _openArmWizard(BuildContext context) {
@@ -479,10 +563,15 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                       onPressed: () {
                         final rate = double.tryParse(rateController.text);
                         final years = double.tryParse(yearsController.text);
-                        if (rate == null || years == null) {
+                        if (rate == null ||
+                            years == null ||
+                            rate <= -100 ||
+                            years <= 0) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
-                              content: Text('Enter valid rate and term.'),
+                              content: Text(
+                                'Enter a valid rate (> -100%) and positive years.',
+                              ),
                             ),
                           );
                           return;
@@ -512,7 +601,10 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
           },
         );
       },
-    );
+    ).whenComplete(() {
+      rateController.dispose();
+      yearsController.dispose();
+    });
   }
 
   void _showAprSheet(BuildContext context, CalculatorProvider provider) {
@@ -578,12 +670,19 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                     width: double.infinity,
                     child: ElevatedButton(
                       onPressed: () {
-                        final fees = double.tryParse(feesController.text);
+                        final fees = CurrencyFormatter.parseCurrency(
+                          feesController.text,
+                        );
                         final points = double.tryParse(pointsController.text);
-                        if (fees == null || points == null) {
+                        if (fees == null ||
+                            points == null ||
+                            fees < 0 ||
+                            points < 0) {
                           ScaffoldMessenger.of(context).showSnackBar(
                             const SnackBar(
-                              content: Text('Provide valid fees and points.'),
+                              content: Text(
+                                'Provide non-negative fees and points.',
+                              ),
                             ),
                           );
                           return;
@@ -595,6 +694,16 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                           loanFees: fees,
                           points: points,
                         );
+                        if (apr.isNaN || apr.isInfinite) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Fees and points exceed loan amount; unable to compute APR.',
+                              ),
+                            ),
+                          );
+                          return;
+                        }
                         setModalState(() => aprResult = apr);
                       },
                       child: const Text('Estimate APR'),
@@ -614,7 +723,10 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
           },
         );
       },
-    );
+    ).whenComplete(() {
+      feesController.dispose();
+      pointsController.dispose();
+    });
   }
 }
 
@@ -812,12 +924,14 @@ class _PointsBreakEvenCard extends StatefulWidget {
     this.currentRate,
     this.termYears,
     this.currentPayment,
+    this.isInterestOnly = false,
   });
 
   final double? loanAmount;
   final double? currentRate;
   final double? termYears;
   final double? currentPayment;
+  final bool isInterestOnly;
 
   @override
   State<_PointsBreakEvenCard> createState() => _PointsBreakEvenCardState();
@@ -913,25 +1027,33 @@ class _PointsBreakEvenCardState extends State<_PointsBreakEvenCard> {
         widget.currentRate != null &&
         widget.termYears != null;
 
-    final points = double.tryParse(_pointsController.text) ?? 1.0;
-    final newRate =
+    final rawPoints = double.tryParse(_pointsController.text) ?? 1.0;
+    final points = math.max(0.0, rawPoints);
+    final rawNewRate =
         double.tryParse(_reducedRateController.text) ??
         ((widget.currentRate ?? 6.5) - 0.25);
+    final newRate = rawNewRate.clamp(0.0, 99.0).toDouble();
 
     final pointsCost = (widget.loanAmount ?? 0) * (points / 100);
     final currentP =
         widget.currentPayment ??
-        _calculateMonthlyPayment(
-          widget.loanAmount ?? 0,
-          widget.currentRate ?? 0,
-          widget.termYears ?? 30,
-        );
-    final newP = _calculateMonthlyPayment(
-      widget.loanAmount ?? 0,
-      newRate,
-      widget.termYears ?? 30,
-    );
-    final monthlySavings = currentP - newP;
+        (widget.isInterestOnly
+            ? (widget.loanAmount ?? 0) * ((widget.currentRate ?? 0) / 100 / 12)
+            : _calculateMonthlyPayment(
+                widget.loanAmount ?? 0,
+                widget.currentRate ?? 0,
+                widget.termYears ?? 30,
+              ));
+    final newP = widget.isInterestOnly
+        ? (widget.loanAmount ?? 0) * (newRate / 100 / 12)
+        : _calculateMonthlyPayment(
+            widget.loanAmount ?? 0,
+            newRate,
+            widget.termYears ?? 30,
+          );
+    final monthlySavings = (newP.isFinite && currentP.isFinite)
+        ? currentP - newP
+        : 0.0;
     final breakEvenMonths = (monthlySavings > 0 && pointsCost > 0)
         ? (pointsCost / monthlySavings).ceil()
         : 0;
@@ -1084,10 +1206,10 @@ class _PointsBreakEvenCardState extends State<_PointsBreakEvenCard> {
                         height: 14,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : const Icon(
+                    : Icon(
                         Icons.auto_awesome,
                         size: 16,
-                        color: Colors.purple,
+                        color: theme.colorScheme.primary,
                       ),
                 label: const Text('✨ AI Break-Even Insights'),
               ),

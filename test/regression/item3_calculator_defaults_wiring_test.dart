@@ -37,37 +37,39 @@ void main() {
     );
 
     test(
-      'propertyTaxRate default auto-applied as monthly dollars when price set',
+      'propertyTaxRate default auto-applied as annual dollars when price set',
       () {
-        // 1.2% annual of $300k = $3,600/yr = $300/mo
+        // 1.2% annual of $300k = $3,600/yr ($300/mo in monthlyEscrowExpenses)
         provider.applyDefaultsIfEmpty(propertyTaxRate: 1.2);
         provider.setPrice(value: 300000);
-        expect(provider.propertyTax, closeTo(300, 0.01));
+        expect(provider.propertyTax, closeTo(3600, 0.01));
+        expect(provider.monthlyEscrowExpenses, closeTo(300, 0.01));
       },
     );
 
     test(
-      'insuranceRate default auto-applied as monthly dollars when price set',
+      'insuranceRate default auto-applied as annual dollars when price set',
       () {
-        // 0.5% annual of $300k = $1,500/yr = $125/mo
+        // 0.5% annual of $300k = $1,500/yr ($125/mo in monthlyEscrowExpenses)
         provider.applyDefaultsIfEmpty(insuranceRate: 0.5);
         provider.setPrice(value: 300000);
-        expect(provider.homeInsurance, closeTo(125, 0.01));
+        expect(provider.homeInsurance, closeTo(1500, 0.01));
+        expect(provider.monthlyEscrowExpenses, closeTo(125, 0.01));
       },
     );
 
     test('propertyTaxRate default does not override already-set tax', () {
-      provider.setPropertyTax(value: 400);
+      provider.setPropertyTax(value: 4800);
       provider.applyDefaultsIfEmpty(propertyTaxRate: 1.2);
       provider.setPrice(value: 300000);
-      expect(provider.propertyTax, 400);
+      expect(provider.propertyTax, 4800);
     });
 
     test('insuranceRate default does not override already-set insurance', () {
-      provider.setHomeInsurance(value: 200);
+      provider.setHomeInsurance(value: 2400);
       provider.applyDefaultsIfEmpty(insuranceRate: 0.5);
       provider.setPrice(value: 300000);
-      expect(provider.homeInsurance, 200);
+      expect(provider.homeInsurance, 2400);
     });
 
     test('all 5 defaults applied together in bootstrap scenario', () {
@@ -83,8 +85,9 @@ void main() {
       expect(provider.interestRate, 6.5);
       expect(provider.termYears, 30);
       expect(provider.downPayment, 20.0);
-      expect(provider.propertyTax, closeTo(300, 0.01));
-      expect(provider.homeInsurance, closeTo(125, 0.01));
+      expect(provider.propertyTax, closeTo(3600, 0.01));
+      expect(provider.homeInsurance, closeTo(1500, 0.01));
+      expect(provider.monthlyEscrowExpenses, closeTo(425, 0.01));
     });
   });
 }

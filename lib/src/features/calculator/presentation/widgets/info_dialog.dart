@@ -1,10 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 
 class InfoDialog extends StatelessWidget {
   const InfoDialog({super.key});
 
   static void show(BuildContext context) {
     showDialog(context: context, builder: (context) => const InfoDialog());
+  }
+
+  Future<String> _resolveVersionLabel() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (info.version.isNotEmpty) {
+        return 'Version ${info.version}';
+      }
+    } catch (_) {}
+    return 'Version 1.0.1';
   }
 
   @override
@@ -34,7 +45,16 @@ class InfoDialog extends StatelessWidget {
             const SizedBox(height: 8),
             const Divider(),
             const SizedBox(height: 8),
-            Text('Version 1.0.0', style: Theme.of(context).textTheme.bodySmall),
+            FutureBuilder<String>(
+              future: _resolveVersionLabel(),
+              initialData: 'Version 1.0.1',
+              builder: (context, snapshot) {
+                return Text(
+                  snapshot.data ?? 'Version 1.0.1',
+                  style: Theme.of(context).textTheme.bodySmall,
+                );
+              },
+            ),
           ],
         ),
       ),

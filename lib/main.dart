@@ -157,6 +157,7 @@ class _MainNavigatorState extends State<MainNavigator> {
   final List<FeatureCatalogEntry> _primaryFeatures =
       FeatureCatalog.primaryFeatures;
   late final List<NavigationDestination> _destinations;
+  AppRouter? _router;
 
   @override
   void initState() {
@@ -164,6 +165,34 @@ class _MainNavigatorState extends State<MainNavigator> {
     _destinations = _primaryFeatures
         .map((e) => e.toNavigationDestination())
         .toList();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final nextRouter = Provider.of<AppRouter?>(context, listen: false);
+    if (!identical(_router, nextRouter)) {
+      _router?.removeListener(_onRouterChanged);
+      _router = nextRouter;
+      _router?.addListener(_onRouterChanged);
+      final routerIndex = _router?.primaryFeatureIndex;
+      if (routerIndex != null && routerIndex != _selectedIndex) {
+        _selectedIndex = routerIndex;
+      }
+    }
+  }
+
+  void _onRouterChanged() {
+    final nextIndex = _router?.primaryFeatureIndex;
+    if (nextIndex != null && nextIndex != _selectedIndex && mounted) {
+      setState(() => _selectedIndex = nextIndex);
+    }
+  }
+
+  @override
+  void dispose() {
+    _router?.removeListener(_onRouterChanged);
+    super.dispose();
   }
 
   void _trackScreenView(int index) {
@@ -220,6 +249,9 @@ class _MainNavigatorState extends State<MainNavigator> {
                         setState(() {
                           _selectedIndex = index;
                         });
+                        _router?.selectPrimaryFeature(
+                          _primaryFeatures[index].id,
+                        );
                         _trackScreenView(index);
                       },
                       leading: const SizedBox(height: 12),
@@ -254,6 +286,7 @@ class _MainNavigatorState extends State<MainNavigator> {
                     setState(() {
                       _selectedIndex = index;
                     });
+                    _router?.selectPrimaryFeature(_primaryFeatures[index].id);
                     _trackScreenView(index);
                   },
                   destinations: _destinations,
@@ -283,6 +316,7 @@ class _MainNavigatorState extends State<MainNavigator> {
       setState(() {
         _selectedIndex = primaryIndex;
       });
+      _router?.selectPrimaryFeature(_primaryFeatures[primaryIndex].id);
       _trackScreenView(primaryIndex);
       return;
     }

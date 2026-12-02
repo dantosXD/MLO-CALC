@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:loan_ranger/src/core/math/loan_math.dart';
 import 'package:loan_ranger/src/core/utils/decimal_utils.dart';
 import '../models/rent_vs_buy_calculation.dart';
@@ -70,7 +72,7 @@ class RentVsBuyCalculator {
 
     // Step 4: Calculate Monthly PMI (if applicable)
     double monthlyPmi = 0;
-    if (inputs.ltv > 80) {
+    if (inputs.loanAmount > 0 && inputs.ltv > 80) {
       monthlyPmi = DecimalUtils.roundToCents(
         (inputs.loanAmount * inputs.pmiRate / 100) / 12,
       );
@@ -112,9 +114,11 @@ class RentVsBuyCalculator {
 
     // Step 6: Calculate Tax Benefit (Mortgage Interest Deduction)
     // First year interest approximation (actual varies as loan amortizes)
-    final firstYearInterest = DecimalUtils.roundToCents(
-      inputs.loanAmount * (inputs.interestRate / 100),
-    );
+    final firstYearInterest = inputs.loanAmount > 0 && inputs.interestRate > 0
+        ? DecimalUtils.roundToCents(
+            inputs.loanAmount * (inputs.interestRate / 100),
+          )
+        : 0.0;
     final monthlyTaxBenefit = DecimalUtils.roundToCents(
       (firstYearInterest * inputs.marginalTaxRate / 100) / 12,
     );
@@ -181,10 +185,11 @@ class RentVsBuyCalculator {
 
     if (monthlySavings > 0) {
       // Buying is cheaper, but need to recover upfront costs
-      breakEvenMonths = (inputs.totalUpfrontCost / monthlySavings).ceil();
-    } else if (monthlySavings < 0) {
-      // Renting is cheaper monthly, but equity builds
-      // More complex calculation considering appreciation
+      breakEvenMonths = inputs.totalUpfrontCost <= 0
+          ? 0
+          : (inputs.totalUpfrontCost / monthlySavings).ceil();
+    } else if (monthlySavings < 0 || inputs.totalUpfrontCost > 0) {
+      // Renting is cheaper or equal monthly; simulate equity and rent growth
       breakEvenMonths = _calculateBreakEvenWithEquity(
         inputs,
         buyingCosts,
@@ -267,21 +272,44 @@ class RentVsBuyCalculator {
         homeValue * (1 + monthlyAppreciation),
       );
 
-      // Calculate interest portion and principal paydown
-      final interestPortion = DecimalUtils.roundToCents(
-        loanBalance * monthlyRate,
-      );
-      final principalPortion = DecimalUtils.roundToCents(
-        buyingCosts.principalAndInterest - interestPortion,
-      );
-      loanBalance = DecimalUtils.ensureNonNegative(
-        DecimalUtils.roundToCents(loanBalance - principalPortion),
+      double activePi = 0;
+      double activePmi = 0;
+      double activeTaxBenefit = 0;
+      if (loanBalance > 0) {
+        final interestPortion = DecimalUtils.roundToCents(
+          loanBalance * monthlyRate,
+        );
+        final rawPrincipal = buyingCosts.principalAndInterest - interestPortion;
+        final principalPortion = DecimalUtils.roundToCents(
+          rawPrincipal > 0 ? math.min(rawPrincipal, loanBalance) : 0.0,
+        );
+        activePi = DecimalUtils.roundToCents(
+          principalPortion + interestPortion,
+        );
+        // PMI drops once loan balance reaches 78% of original home price (HPA)
+        if (buyingCosts.pmi > 0 &&
+            inputs.homePrice > 0 &&
+            (loanBalance / inputs.homePrice) > 0.78) {
+          activePmi = buyingCosts.pmi;
+        }
+        activeTaxBenefit = buyingCosts.taxBenefit;
+        loanBalance = DecimalUtils.ensureNonNegative(
+          DecimalUtils.roundToCents(loanBalance - principalPortion),
+        );
+      }
+
+      final monthlyBuy = DecimalUtils.roundToCents(
+        activePi +
+            buyingCosts.propertyTax +
+            buyingCosts.homeInsurance +
+            activePmi +
+            buyingCosts.hoa +
+            buyingCosts.maintenance -
+            activeTaxBenefit,
       );
 
       // Update costs
-      totalBuyingCost = DecimalUtils.roundToCents(
-        totalBuyingCost + buyingCosts.total,
-      );
+      totalBuyingCost = DecimalUtils.roundToCents(totalBuyingCost + monthlyBuy);
       totalRentingCost = DecimalUtils.roundToCents(
         totalRentingCost + currentRent + inputs.rentersInsuranceMonthly,
       );
@@ -299,7 +327,7 @@ class RentVsBuyCalculator {
         investmentValue * (1 + monthlyInvestReturn),
       );
 
-      // Check if buying is ahead
+      // Check if buying is ahead using the same net worth definition as projections
       final equity = homeValue - loanBalance;
       final netWorthBuying = equity - totalBuyingCost;
       final netWorthRenting = investmentValue - totalRentingCost;
@@ -337,24 +365,50 @@ class RentVsBuyCalculator {
           homeValue * (1 + monthlyAppreciation),
         );
 
-        final interestPortion = DecimalUtils.roundToCents(
-          loanBalance * monthlyRate,
-        );
-        final principalPortion = DecimalUtils.roundToCents(
-          buyingCosts.principalAndInterest - interestPortion,
-        );
-        loanBalance = DecimalUtils.ensureNonNegative(
-          DecimalUtils.roundToCents(loanBalance - principalPortion),
+        double activePi = 0;
+        double activePmi = 0;
+        double activeTaxBenefit = 0;
+        if (loanBalance > 0) {
+          final interestPortion = DecimalUtils.roundToCents(
+            loanBalance * monthlyRate,
+          );
+          final rawPrincipal =
+              buyingCosts.principalAndInterest - interestPortion;
+          final principalPortion = DecimalUtils.roundToCents(
+            rawPrincipal > 0 ? math.min(rawPrincipal, loanBalance) : 0.0,
+          );
+          activePi = DecimalUtils.roundToCents(
+            principalPortion + interestPortion,
+          );
+          if (buyingCosts.pmi > 0 &&
+              inputs.homePrice > 0 &&
+              (loanBalance / inputs.homePrice) > 0.78) {
+            activePmi = buyingCosts.pmi;
+          }
+          activeTaxBenefit = buyingCosts.taxBenefit;
+          loanBalance = DecimalUtils.ensureNonNegative(
+            DecimalUtils.roundToCents(loanBalance - principalPortion),
+          );
+        }
+
+        final monthlyBuy = DecimalUtils.roundToCents(
+          activePi +
+              buyingCosts.propertyTax +
+              buyingCosts.homeInsurance +
+              activePmi +
+              buyingCosts.hoa +
+              buyingCosts.maintenance -
+              activeTaxBenefit,
         );
 
         totalBuyingCost = DecimalUtils.roundToCents(
-          totalBuyingCost + buyingCosts.total,
+          totalBuyingCost + monthlyBuy,
         );
         totalRentingCost = DecimalUtils.roundToCents(
           totalRentingCost + currentRent + inputs.rentersInsuranceMonthly,
         );
 
-        // Annual rent increase applied monthly
+        // Annual rent increase at lease renewal
         if (month == 11) {
           currentRent = DecimalUtils.roundToCents(
             currentRent * (1 + inputs.annualRentIncrease / 100),
@@ -378,9 +432,7 @@ class RentVsBuyCalculator {
           totalRentingCostToDate: totalRentingCost,
           rentAtYear: currentRent,
           investmentValueIfRenting: investmentValue,
-          netWorthBuying: DecimalUtils.roundToCents(
-            equity - totalBuyingCost + inputs.totalUpfrontCost,
-          ),
+          netWorthBuying: DecimalUtils.roundToCents(equity - totalBuyingCost),
           netWorthRenting: DecimalUtils.roundToCents(
             investmentValue - totalRentingCost,
           ),

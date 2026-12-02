@@ -29,6 +29,12 @@ class ComparisonProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  void removeSelection(String id) {
+    if (_selectedIds.remove(id)) {
+      notifyListeners();
+    }
+  }
+
   void selectMultiple(List<String> ids) {
     _selectedIds
       ..clear()

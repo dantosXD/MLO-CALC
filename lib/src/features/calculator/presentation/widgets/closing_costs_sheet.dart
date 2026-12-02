@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:loan_ranger/src/core/utils/formatters.dart';
@@ -34,19 +35,21 @@ class _ClosingCostsSheetState extends State<ClosingCostsSheet> {
   final _prepaidTaxController = TextEditingController();
   final _otherFeesController = TextEditingController();
 
+  late final CalculatorProvider _provider;
   bool _initialized = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (!_initialized) {
+      _provider = context.read<CalculatorProvider>();
       _loadValues();
       _initialized = true;
     }
   }
 
   void _loadValues() {
-    final costs = context.read<CalculatorProvider>().closingCosts;
+    final costs = _provider.closingCosts;
     _originationController.text = costs.originationFee.toStringAsFixed(2);
     _pointsController.text = costs.discountPoints.toStringAsFixed(2);
     _processingController.text = costs.processingFee.toStringAsFixed(2);
@@ -66,33 +69,43 @@ class _ClosingCostsSheetState extends State<ClosingCostsSheet> {
     _otherFeesController.text = costs.otherFees.toStringAsFixed(2);
   }
 
+  double _parseNonNegative(TextEditingController controller) {
+    final parsed = CurrencyFormatter.parseCurrency(controller.text) ?? 0.0;
+    return math.max(0.0, parsed);
+  }
+
   void _updateCosts() {
-    final provider = context.read<CalculatorProvider>();
     final newCosts = ClosingCosts(
-      originationFee: double.tryParse(_originationController.text) ?? 0,
-      discountPoints: double.tryParse(_pointsController.text) ?? 0,
-      processingFee: double.tryParse(_processingController.text) ?? 0,
-      underwritingFee: double.tryParse(_underwritingController.text) ?? 0,
-      appraisalFee: double.tryParse(_appraisalController.text) ?? 0,
-      creditReportFee: double.tryParse(_creditReportController.text) ?? 0,
-      floodCertificationFee: double.tryParse(_floodCertController.text) ?? 0,
-      titleInsuranceLender: double.tryParse(_titleLenderController.text) ?? 0,
-      titleInsuranceOwner: double.tryParse(_titleOwnerController.text) ?? 0,
-      settlementFee: double.tryParse(_settlementController.text) ?? 0,
-      recordingFees: double.tryParse(_recordingController.text) ?? 0,
-      transferTaxes: double.tryParse(_transferTaxController.text) ?? 0,
-      prepaidInterest: double.tryParse(_prepaidInterestController.text) ?? 0,
-      prepaidHomeInsurance:
-          double.tryParse(_prepaidInsuranceController.text) ?? 0,
-      prepaidPropertyTaxes: double.tryParse(_prepaidTaxController.text) ?? 0,
-      otherFees: double.tryParse(_otherFeesController.text) ?? 0,
+      originationFee: _parseNonNegative(_originationController),
+      discountPoints: _parseNonNegative(_pointsController),
+      processingFee: _parseNonNegative(_processingController),
+      underwritingFee: _parseNonNegative(_underwritingController),
+      appraisalFee: _parseNonNegative(_appraisalController),
+      creditReportFee: _parseNonNegative(_creditReportController),
+      floodCertificationFee: _parseNonNegative(_floodCertController),
+      titleInsuranceLender: _parseNonNegative(_titleLenderController),
+      titleInsuranceOwner: _parseNonNegative(_titleOwnerController),
+      settlementFee: _parseNonNegative(_settlementController),
+      recordingFees: _parseNonNegative(_recordingController),
+      transferTaxes: _parseNonNegative(_transferTaxController),
+      prepaidInterest: _parseNonNegative(_prepaidInterestController),
+      prepaidHomeInsurance: _parseNonNegative(_prepaidInsuranceController),
+      prepaidPropertyTaxes: _parseNonNegative(_prepaidTaxController),
+      otherFees: _parseNonNegative(_otherFeesController),
     );
-    provider.updateClosingCosts(newCosts);
+    _provider.updateClosingCosts(newCosts);
   }
 
   @override
   void dispose() {
-    _debounce?.cancel();
+    if (_debounce?.isActive ?? false) {
+      _debounce!.cancel();
+      if (_initialized) {
+        _updateCosts();
+      }
+    } else {
+      _debounce?.cancel();
+    }
     _originationController.dispose();
     _pointsController.dispose();
     _processingController.dispose();
@@ -149,9 +162,18 @@ class _ClosingCostsSheetState extends State<ClosingCostsSheet> {
                   builder: (context, constraints) {
                     final estimateButton = TextButton.icon(
                       onPressed: () {
-                        context
-                            .read<CalculatorProvider>()
-                            .estimateClosingCosts();
+                        if (_provider.loanAmount == null ||
+                            _provider.loanAmount! <= 0) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Set a loan amount or purchase price before estimating closing costs.',
+                              ),
+                            ),
+                          );
+                          return;
+                        }
+                        _provider.estimateClosingCosts();
                         _loadValues();
                       },
                       icon: const Icon(Icons.auto_fix_high),

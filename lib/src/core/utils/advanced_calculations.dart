@@ -165,79 +165,102 @@ class AdvancedCalculations {
     required double loanFees,
     required double points,
   }) {
-    // Calculate monthly payment on full loan amount
-    final double monthlyRate = interestRate / 100 / 12;
+    if (loanAmount <= 0 ||
+        interestRate < 0 ||
+        termYears <= 0 ||
+        loanFees < 0 ||
+        points < 0) {
+      return double.nan;
+    }
+
     final int numPayments = (termYears * 12).round();
+    if (numPayments <= 0) {
+      return double.nan;
+    }
 
-    final double monthlyPayment =
-        loanAmount *
-        (monthlyRate * pow(1 + monthlyRate, numPayments)) /
-        (pow(1 + monthlyRate, numPayments) - 1);
-
-    // Calculate total fees
     final double pointsAmount = loanAmount * (points / 100);
     final double totalFees = loanFees + pointsAmount;
-
-    // Net amount received = loan amount - fees
     final double netLoanAmount = loanAmount - totalFees;
+    if (netLoanAmount <= 0) {
+      return double.nan;
+    }
 
-    // Use Newton's method to solve for APR
-    // We need to find the rate where netLoanAmount equals the PV of all payments
+    if (totalFees == 0) {
+      return DecimalUtils.roundToDecimal(interestRate, 3);
+    }
 
-    double apr = interestRate; // Start with nominal rate
+    final double monthlyRate = interestRate / 100 / 12;
+    final double monthlyPayment = monthlyRate == 0
+        ? loanAmount / numPayments
+        : loanAmount *
+              (monthlyRate * pow(1 + monthlyRate, numPayments)) /
+              (pow(1 + monthlyRate, numPayments) - 1);
+
+    if (monthlyPayment * numPayments <= netLoanAmount) {
+      return 0.0;
+    }
+
+    double pvDifference(double aprPercent) {
+      final double r = aprPercent / 100 / 12;
+      final double pv = r <= 0
+          ? monthlyPayment * numPayments
+          : monthlyPayment * (1 - pow(1 + r, -numPayments)) / r;
+      return pv - netLoanAmount;
+    }
+
+    double low = 0.0;
+    double high = max(interestRate * 2, 20.0);
+    while (pvDifference(high) > 0 && high < 200.0) {
+      high *= 2;
+    }
+
+    double apr = interestRate > 0 ? interestRate : 5.0;
+    if (apr <= low || apr >= high) {
+      apr = (low + high) / 2;
+    }
+
     const double tolerance = convergenceTolerance;
     const int maxIterations = maxNewtonIterations;
     double bestApr = apr;
     double bestError = double.infinity;
 
     for (int i = 0; i < maxIterations; i++) {
-      final double testRate = apr / 100 / 12;
-
-      // Guard against invalid rates
-      if (testRate <= 0 || testRate.isNaN) {
-        apr = interestRate;
-        continue;
-      }
-
-      // Present value of payments at test rate
-      final double pv =
-          monthlyPayment * (1 - pow(1 + testRate, -numPayments)) / testRate;
-
-      // Difference from net loan amount
-      final double difference = pv - netLoanAmount;
-
-      // Track best result
+      final double difference = pvDifference(apr);
       if (difference.abs() < bestError) {
         bestError = difference.abs();
         bestApr = apr;
       }
-
-      if (difference.abs() < tolerance) break;
-
-      // Derivative for Newton's method
-      final double pvPrime =
-          monthlyPayment *
-          (numPayments * pow(1 + testRate, -numPayments - 1) / testRate -
-              (1 - pow(1 + testRate, -numPayments)) / (testRate * testRate));
-
-      if (pvPrime.abs() < 1e-10) break;
-
-      final double delta = (difference / pvPrime) * 100 * 12;
-
-      // Guard against extreme deltas
-      if (delta.isNaN || delta.isInfinite || delta.abs() > 25) {
-        apr = (apr + bestApr) / 2;
-        continue;
+      if (difference.abs() < tolerance || (high - low) < 1e-6) {
+        break;
       }
 
-      apr -= delta;
+      if (difference > 0) {
+        low = apr;
+      } else {
+        high = apr;
+      }
 
-      // Bounds check
-      if (apr < 0) apr = 0.1;
-      if (apr > 100) apr = 50;
+      final double testRate = apr / 100 / 12;
+      double? nextApr;
+      if (testRate > 0) {
+        final double pvPrime =
+            monthlyPayment *
+            (numPayments * pow(1 + testRate, -numPayments - 1) / testRate -
+                (1 - pow(1 + testRate, -numPayments)) / (testRate * testRate));
+        if (pvPrime.abs() >= 1e-10) {
+          final double delta = (difference / pvPrime) * 100 * 12;
+          if (!delta.isNaN && !delta.isInfinite && delta.abs() <= 25) {
+            final double candidate = apr - delta;
+            if (candidate > low && candidate < high) {
+              nextApr = candidate;
+            }
+          }
+        }
+      }
+
+      apr = nextApr ?? (low + high) / 2;
     }
 
-    // Use best approximation if we didn't converge
     if (bestError > tolerance && bestError < double.infinity) {
       apr = bestApr;
     }

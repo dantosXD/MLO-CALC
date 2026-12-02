@@ -24,11 +24,21 @@ class ConnectivityService with ChangeNotifier {
 
   Future<void> _init() async {
     if (_isInitialized) return;
-    final results = await _connectivity.checkConnectivity();
-    _isInitialized = true;
-    _updateStatus(results, notify: false);
-
-    _subscription = _connectivity.onConnectivityChanged.listen(_updateStatus);
+    try {
+      final results = await _connectivity.checkConnectivity();
+      _isInitialized = true;
+      _updateStatus(results, notify: false);
+      _subscription = _connectivity.onConnectivityChanged.listen(
+        _updateStatus,
+        onError: (_) {},
+      );
+    } catch (e) {
+      _isInitialized = true;
+      _isOnline = true;
+      if (kDebugMode) {
+        debugPrint('ConnectivityService init fallback: $e');
+      }
+    }
     notifyListeners();
   }
 
@@ -49,8 +59,10 @@ class ConnectivityService with ChangeNotifier {
 
   /// Manually check connectivity (useful for retry scenarios)
   Future<bool> checkConnectivity() async {
-    final results = await _connectivity.checkConnectivity();
-    _updateStatus(results);
+    try {
+      final results = await _connectivity.checkConnectivity();
+      _updateStatus(results);
+    } catch (_) {}
     return _isOnline;
   }
 

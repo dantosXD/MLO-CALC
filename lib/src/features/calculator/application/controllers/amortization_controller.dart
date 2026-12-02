@@ -10,7 +10,26 @@ class AmortizationController with ChangeNotifier {
     required AmortizationService amortizationService,
     required LoanQuoteController quoteController,
   }) : _amortizationService = amortizationService,
-       _quoteController = quoteController;
+       _quoteController = quoteController {
+    _quoteController.addListener(_onQuoteChanged);
+  }
+
+  void _onQuoteChanged() {
+    final currentFingerprint = _buildFingerprint();
+    if (_state.activeFingerprint != null &&
+        _state.activeFingerprint != currentFingerprint) {
+      if (_state.amortizationData.isNotEmpty || _state.isComputing) {
+        _state = const AmortizationState();
+        notifyListeners();
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _quoteController.removeListener(_onQuoteChanged);
+    super.dispose();
+  }
 
   final AmortizationService _amortizationService;
   final LoanQuoteController _quoteController;
@@ -27,13 +46,19 @@ class AmortizationController with ChangeNotifier {
   int get cachedScheduleCount => _scheduleCache.length;
 
   Future<void> generateSchedule() async {
-    if (_quoteController.loanAmount == null ||
-        _quoteController.interestRate == null ||
-        _quoteController.termYears == null) {
+    final loanAmount = _quoteController.loanAmount;
+    final interestRate = _quoteController.interestRate;
+    final termYears = _quoteController.termYears;
+    final payment = _quoteController.payment;
+    if (loanAmount == null || interestRate == null || termYears == null) {
       return;
     }
 
     final fingerprint = _buildFingerprint();
+    if (_state.isComputing && _state.activeFingerprint == fingerprint) {
+      return;
+    }
+
     final cached = _scheduleCache[fingerprint];
     if (cached != null) {
       _state = _state.copyWith(
@@ -50,16 +75,21 @@ class AmortizationController with ChangeNotifier {
 
     try {
       final data = await _amortizationService.buildSchedule(
-        loanAmount: _quoteController.loanAmount!,
-        interestRate: _quoteController.interestRate!,
-        termYears: _quoteController.termYears!,
-        payment: _quoteController.payment,
+        loanAmount: loanAmount,
+        interestRate: interestRate,
+        termYears: termYears,
+        payment: payment,
       );
       _scheduleCache[fingerprint] = List<AmortizationEntry>.unmodifiable(data);
-      _state = _state.copyWith(amortizationData: data);
+      if (_buildFingerprint() == fingerprint) {
+        _state = _state.copyWith(amortizationData: data, isComputing: false);
+        notifyListeners();
+      }
     } finally {
-      _state = _state.copyWith(isComputing: false);
-      notifyListeners();
+      if (_state.activeFingerprint == fingerprint && _state.isComputing) {
+        _state = _state.copyWith(isComputing: false);
+        notifyListeners();
+      }
     }
   }
 

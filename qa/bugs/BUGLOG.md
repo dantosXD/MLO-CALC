@@ -231,3 +231,54 @@ Not covered live: Comparison (needs 2 history entries; widget + golden tests onl
 - Update Now with "Install unknown apps" not granted → app opens the system "Allow from this source" screen for MLO-Calc ✓; pressing Back returns to the app with a clear dialog (Dismiss / Open Settings) ✓.
 - Copy nit (P3, unchanged): that dialog is titled "Download Failed" although nothing was downloaded; the cause is the missing install permission. Consider "Permission needed".
 - NOT done on purpose: granting the install permission and installing the 70 MB release APK — that changes a system security setting; left for the owner on a real device.
+
+
+---
+
+## Round 3 (MLO Perspective Audit & Production-Scale Local Data Verification)
+
+Baseline: `flutter analyze` = 0 issues; `flutter test --exclude-tags golden` = **377/377 pass**.
+
+| ID | Cluster | Title | Sev | Status |
+|----|---------|-------|-----|--------|
+| B26 | 1 | Default Prop. Tax % & Insurance % divided by 12 twice (`CalculatorProvider.setPrice` stores monthly into annual field → 12× escrow underestimate in PITI, DTI, PDF, Share) | P1 | ✅ FIXED |
+| B27 | 1 | `DevSeederService` seeds monthly tax/insurance into annual fields + off-by-dollars TVM figures + missing payment in `termCalc` entries | P2 | ✅ FIXED |
+| B28 | 1 | Down payment `< 100` (%) formatted as `$20.00` in PDF Report, `NlpBottomSheet` chip, `ModernCalculator` long-press menu, and AI Client Pitch (`QuoteShareData` also prints `30.0 years` and `$0.00` empty cash-to-close; `cashToClose` unclamped when `price < loanAmount`) | P1 | ✅ FIXED |
+| B29 | 2 | `LoanQuoteController._calculateLoanAmountFromPrice` skips `downPayment < price` & `minLoanAmount` re-validation on `setPrice`, and `calculate()` overwrites derived `loanAmount` when 3 other manual vars exist | P1 | ✅ FIXED |
+| B30 | 2 | `toggleInterestOnly()` fails to sync `displayMode` (shows `MONTHLY P&I` on I/O payments), Payment Options bottom sheet switch is frozen, and I/O blocks `termYears == null` | P1 | ✅ FIXED |
+| B31 | 2 | `CalculatorDisplayNotifier` omits `notifyListeners()` on `.`, `00`, `000` after result; `ModernCalculator` `Rate` chip cannot solve rate on empty display, truncates term via `.toInt()`, shows success SnackBar on validation failure, lacks PITI breakdown, and `0` cannot be entered on Classic/Modern | P1 | ✅ FIXED |
+| B32 | 2 | `CalculatorProvider.dispose()` cancels 750ms save timer without flushing; session restore drops `isInterestOnly`/`displayMode`/`closingCosts`/`qualRatio1/2`; `applyDefaultsIfEmpty` injects `downPaymentPct` into restored refi sessions | P2 | ✅ FIXED |
+| B33 | 3 | `AmortizationService.calculateBiWeekly` returns `newTermYears = 0` & fake `interestSaved` when `biWeeklyPayment <= interest`, and uses wrong `originalInterest` formula on payment overrides / I/O | P1 | ✅ FIXED |
+| B34 | 3 | `AmortizationController` leaves stale schedule/chart/CSV after loan changes and lacks re-entrancy/fingerprint guard; `AmortizationChart` horizontal gridlines never render below ~$8.3k/mo (`clamp(10000, 200000)`), prints `Yr 0` / duplicate `Yr 1`, and `maxX=0` on 1-month payoff | P2 | ✅ FIXED |
+| B35 | 3 | `_PayoffMilestonesCard` accepts negative extra principal, miscomputes `stdTotalInterest` on overrides, omits fallback payment, and uses dark-unfriendly hardcoded colors | P3 | ✅ FIXED |
+| B36 | 3 | `AdvancedCalculations.calculateAPR` freezes on nominal rate when iter-0 `delta > 25`, returns bogus 50–99% when `fees+points >= loanAmount`, and returns `0%` when `interestRate == 0` | P1 | ✅ FIXED |
+| B37 | 3 | `AnalysisScreen` Bi-Weekly `termYears!` null crash, stale Balloon/Bi-Weekly results, Balloon label reads live controller text, Future Value allows `0`/negative years & `$NaN`/`$∞`, `_PointsBreakEvenCard` mixes I/O vs amortizing, and PDF Report lacks double-tap guard + error handling + leaks sheet controllers | P1 | ✅ FIXED |
+| B38 | 3 | `ReportService` offline Google Font crash (no fallback), missing MLO identity/NMLS#/custom disclaimer (SAFE Act/Reg Z), TRID `'Loan Estimate'` title conflict, `ClosingCosts` `otherFees` missing from PDF table, and I/O labeled `'Principal & Interest'` | P1 | ✅ FIXED |
+| B39 | 3 | `ClosingCostsSheet` parses `1,500` with comma as `$0.00`, loses edits within 400ms on close, accepts negative fees, and "Estimate" no-ops silently on refinances (`price == null`) | P2 | ✅ FIXED |
+| B40 | 4 | `DtiValidator.getDtiWarnings` emits bogus `"exceeds 0.00% limit"` for VA (`0/41`) & DSCR (`0/0`); `QualificationService` allows negative `monthlyDebt` (inflating Max Loan); `QualificationScreen` hides `inputError` behind false-success Result Dialog with stale values | P1 | ✅ FIXED |
+| B41 | 4 | `QualifyingRatiosProvider` dropdown desyncs from `CalculatorProvider.qualRatio1` on Loan Program selection, cold-start restore, and custom ratio edit/delete; `_RatioEditorDialog` silently falls back on invalid text and cannot clear `description` | P1 | ✅ FIXED |
+| B42 | 4 | `LoanProgram` VA 41/41 vs 0/41 mismatch; `copyWith` cannot clear `maxLoanAmount`/`miConfig`; Editor leaves `Max Loan Amount` & MI fields unvalidated and leaks prior MI fields on type switch; `LoanProgramsProvider.load()` wipes all custom programs & leaves `_selectedProgram == null` on single corrupt item | P2 | ✅ FIXED |
+| B43 | 5 | `RentVsBuyCalculator` net-worth formula contradicts itself by `+$totalUpfrontCost` between `_calculateBreakEvenWithEquity` and `_generateProjections`; PMI never cancels at 78% LTV; P&I/PMI continue past `loanBalance == 0`; `monthlySavings == 0` says `"Immediately"`; `homePrice == 0` produces `NaN` LTV; `downPayment >= 100%` creates negative tax benefit | P1 | ✅ FIXED |
+| B44 | 5 | `RentVsBuyScreen` silently substitutes defaults on invalid/comma inputs, renders Break-Even months as `$X.00`, leaves stale results/memo on `Analysis Period` change | P2 | ✅ FIXED |
+| B45 | 6 | `ArmWizard` accepts negative/zero loan/term/caps, `loadPreset()` overwrites user edits, `calculate()` lacks `try/finally`, Step 3 `"Done"` is a no-op, `Adjustments` chip overcounts by 1, early-payoff `endMonth` wrong, and `savePreset()` fire-and-forgets | P2 | ✅ FIXED |
+| B46 | 6 | `ComparisonData` `_estimateMiDropMonth` returns `1` for ≤80% LTV loans (no PMI); `ComparisonExporter.buildCsv` replaces commas with `;` (mangling `$380;000`); export sheet lacks Copy button; Sensitivity fabricates `0.01%`/`5y` on missing rate/term & divides by `price=0`; zero payment delta renders red `-$0.00` | P2 | ✅ FIXED |
+| B47 | 6 | `HistoryScreen` traps user in selection mode (no Exit button), leaves stale `ComparisonProvider` badges after delete/clear, shows `"No history yet"` when filtered to empty, ignores `entry.title` in search, and `applyHistoryEntry` leaks prior fields & omits `monthlyPiPayment` | P1 | ✅ FIXED |
+| B48 | 6 | `ShareQuoteDialog` screenshot `_QuoteCardPreview` omits MLO name/NMLS/contact & prints blank `Cash to close`; `"Reapply template"` is a no-op after edit/AI pitch; slug collision overwrites templates; `sms:`/`mailto:` encodes spaces as `+` & shows raw `Exception:`; dangling `—` / `Hi ,` artifacts; post-pop `ScaffoldMessenger` & controller leaks | P2 | ✅ FIXED |
+| B49 | 7 | `WorkspaceDashboardScreen` Recent Activity never calls `applyHistoryEntry` (switches tab with stale loan), Scenario Templates chips non-interactive, subtitles leak dev copy; `AppRouter.primaryFeatureId` desyncs from `MainNavigator._selectedIndex` | P2 | ✅ FIXED |
+| B50 | 7 | `SettingsScreen` Calculator Defaults accepts negative/absurd/non-numeric inputs (silently deleting on `"6.5%"`) and doesn't update live `CalculatorProvider` escrow defaults; `_ApiKeySheet` unreadable in Dark Mode (`Colors.black87/54`); `MloProfileProvider` persistence lacks `try/catch` | P2 | ✅ FIXED |
+| B51 | 7 | `InfoDialog` hardcodes `"Version 1.0.0"` vs `pubspec.yaml` `1.0.1+2` | P3 | ✅ FIXED |
+| B52 | 7 | Updater: Settings `"Install"` is a no-op after dismissing dialog; `downloadAndInstall` downloads Android `.apk` on desktop/iOS; `UpdateDialog` titles missing permission as `"Download Failed"`; null asset `name` crashes `checkForUpdate`; pre-release semver & uppercase `V` mis-compared; `UpdateBanner` drops errors & resets `dialogDismissed`; `AppBootstrapGate`/`ThemeProvider`/`ConnectivityService` miss `try/catch` & `snapshot.hasError` | P2 | ✅ FIXED |
+| B53 | 8 | `NLPCalculatorService.parseLocally` parses `"house for 2500 a month"` as `price=2500`, overwrites `loanAmount` with `20k down`, drops `"1m down"`, misses `"Add 20% down"` follow-up when `price=null`, misparses `"at 15 years"` as `15%` rate, ignores non-standard terms & PITI; `applyNlpRequest` orders `loanAmount` before `price` & discards bi-weekly result; `NlpBottomSheet` ignores `inputError` & hardcodes `black87` | P1 | ✅ FIXED |
+| B54 | 8 | `tool/browser_smoke/serve_release_web.ps1` crashes immediately on PowerShell due to read-only automatic variable `$Host` | P2 | ✅ FIXED |
+| B55 | 8 | `tool/browser_smoke/release_smoke.cjs` fails against current UI (`NlpDialog` & removed More menu items) | P2 | ✅ FIXED |
+
+### Round 3 Verification Summary
+- `dart format --output=none --set-exit-if-changed lib test`: 164 files checked, 0 changed (exit 0).
+- `flutter analyze`: `No issues found!`.
+- `flutter test --exclude-tags golden`: **395/395 pass** (including `test/regression/round3_mlo_fixes_test.dart`, 100-entry production-scale synthetic dataset round-trip, and `item3_calculator_defaults_wiring_test.dart`).
+- `flutter test test/golden/comparison_screen_golden_test.dart`: **1/1 pass**.
+- `flutter build web --release` + `node tool/browser_smoke/release_smoke.cjs`: **10/10 steps pass** (`load shell`, `assert shell controls`, `qualification empty-name validation`, `workspace dashboard return`, `loan programs route`, `rent vs buy fractional term`, `share quote dialog`, `voice text bottom sheet offline NLP`, `analysis and arm wizard`, `utility dialogs and settings persistence` with synthetic `Alex Rivera` / `1234567` / `Horizon Home Lending` persisted across reload).
+
+### Owner Sign-Off Required (Unchanged by Policy)
+- **B24 — Regulatory / Program Constants (`enhanced_validators.dart`, `loan_program.dart`)**: Conforming/FHA loan limits (2024 FHFA `$766,550` / `$1,149,825`) and default 0.85% FHA MIP rate were left untouched and require owner confirmation of current FHFA/HUD figures before updating.
+- **Dead / Unreferenced Files**: `lib/src/features/calculator/presentation/widgets/nlp_dialog.dart` and `lib/src/features/calculator/presentation/screens/calculator_layout_preview_screen.dart` were left intact pending owner sign-off to delete or re-wire.

@@ -40,43 +40,52 @@ class _AppBootstrapGateState extends State<AppBootstrapGate> {
   }
 
   Future<void> _bootstrap() async {
-    final connectivity = context.read<ConnectivityService>();
-    final analytics = context.read<AnalyticsService>();
-    final calculator = context.read<CalculatorProvider>();
-    final layout = context.read<LayoutPreferenceProvider>();
-    final units = context.read<UnitConversionProvider>();
-    final ratios = context.read<QualifyingRatiosProvider>();
-    final programs = context.read<LoanProgramsProvider>();
-    final templates = context.read<ShareTemplatesProvider>();
-    final nlp = context.read<NlpSettingsProvider>();
-    final mloProfile = context.read<MloProfileProvider>();
-    final theme = context.read<ThemeProvider>();
-    final updater = context.read<UpdateNotifier>();
+    try {
+      final connectivity = context.read<ConnectivityService>();
+      final analytics = context.read<AnalyticsService>();
+      final calculator = context.read<CalculatorProvider>();
+      final layout = context.read<LayoutPreferenceProvider>();
+      final units = context.read<UnitConversionProvider>();
+      final ratios = context.read<QualifyingRatiosProvider>();
+      final programs = context.read<LoanProgramsProvider>();
+      final templates = context.read<ShareTemplatesProvider>();
+      final nlp = context.read<NlpSettingsProvider>();
+      final mloProfile = context.read<MloProfileProvider>();
+      final theme = context.read<ThemeProvider>();
+      final updater = context.read<UpdateNotifier>();
 
-    await connectivity.initialize();
-    await analytics.initialize();
-    await Future.wait([
-      calculator.initialize(),
-      layout.load(),
-      units.load(),
-      ratios.load(),
-      programs.load(),
-      templates.load(),
-      nlp.load(),
-      mloProfile.load(),
-      theme.load(),
-    ]);
+      await connectivity.initialize();
+      await analytics.initialize();
+      await Future.wait([
+        calculator.initialize(),
+        layout.load(),
+        units.load(),
+        ratios.load(),
+        programs.load(),
+        templates.load(),
+        nlp.load(),
+        mloProfile.load(),
+        theme.load(),
+      ]);
 
-    unawaited(_checkAndShowUpdate(updater));
+      unawaited(_checkAndShowUpdate(updater));
 
-    // Apply MLO-defined defaults to fields with no prior session value
-    calculator.applyDefaultsIfEmpty(
-      interestRate: mloProfile.defaultInterestRate,
-      termYears: mloProfile.defaultTermYears,
-      downPaymentPct: mloProfile.defaultDownPaymentPct,
-      propertyTaxRate: mloProfile.defaultPropertyTaxRate,
-      insuranceRate: mloProfile.defaultInsuranceRate,
-    );
+      // Sync selected qualifying ratio (preserving custom ratio overrides)
+      if (ratios.selectedRatio != null) {
+        calculator.setQualRatio1(ratios.selectedRatio!);
+      }
+
+      // Apply MLO-defined defaults to fields with no prior session value
+      calculator.applyDefaultsIfEmpty(
+        interestRate: mloProfile.defaultInterestRate,
+        termYears: mloProfile.defaultTermYears,
+        downPaymentPct: mloProfile.defaultDownPaymentPct,
+        propertyTaxRate: mloProfile.defaultPropertyTaxRate,
+        insuranceRate: mloProfile.defaultInsuranceRate,
+      );
+    } catch (e) {
+      debugPrint('AppBootstrapGate._bootstrap error: $e');
+    }
   }
 
   Future<void> _checkAndShowUpdate(UpdateNotifier updater) async {

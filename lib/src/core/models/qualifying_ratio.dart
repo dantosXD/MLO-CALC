@@ -21,6 +21,7 @@ class QualifyingRatio {
     String? id,
     String? name,
     String? description,
+    bool clearDescription = false,
     double? housingRatio,
     double? debtRatio,
     bool? isBuiltIn,
@@ -28,7 +29,7 @@ class QualifyingRatio {
     return QualifyingRatio(
       id: id ?? this.id,
       name: name ?? this.name,
-      description: description ?? this.description,
+      description: clearDescription ? null : (description ?? this.description),
       housingRatio: housingRatio ?? this.housingRatio,
       debtRatio: debtRatio ?? this.debtRatio,
       isBuiltIn: isBuiltIn ?? this.isBuiltIn,

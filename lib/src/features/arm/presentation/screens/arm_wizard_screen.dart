@@ -64,6 +64,46 @@ class _ArmWizardView extends StatefulWidget {
 class _ArmWizardViewState extends State<_ArmWizardView> {
   int _currentStep = 0;
 
+  String? _validateStep(int step, ArmScenario s) {
+    switch (step) {
+      case 0:
+        if (s.loanAmount <= 0) return 'Loan amount must be greater than \$0.';
+        if (s.termYears <= 0 || s.termYears > 50) {
+          return 'Term must be between 1 and 50 years.';
+        }
+        if (s.initialRate < 0 || s.initialRate > 100) {
+          return 'Initial rate must be between 0% and 100%.';
+        }
+        return null;
+      case 1:
+        if (s.initialFixedYears <= 0 || s.initialFixedYears > s.termYears) {
+          return 'Initial fixed period must be between 1 and ${s.termYears.toStringAsFixed(0)} years.';
+        }
+        if (s.adjustmentFrequencyYears <= 0) {
+          return 'Adjustment frequency must be greater than 0 years.';
+        }
+        return null;
+      case 2:
+        if (s.periodicCap < 0 || s.lifetimeCap < 0 || s.lifetimeFloor < 0) {
+          return 'Caps and floor cannot be negative.';
+        }
+        if (s.lifetimeCap > 0 && s.lifetimeFloor > s.lifetimeCap) {
+          return 'Lifetime floor cannot exceed lifetime cap.';
+        }
+        return null;
+      default:
+        return null;
+    }
+  }
+
+  String? _validateScenario(ArmScenario s) {
+    for (var i = 0; i < 3; i++) {
+      final err = _validateStep(i, s);
+      if (err != null) return err;
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -107,11 +147,34 @@ class _ArmWizardViewState extends State<_ArmWizardView> {
                     height: stepperHeight,
                     child: Stepper(
                       currentStep: _currentStep,
-                      onStepContinue: () {
+                      onStepTapped: (step) {
+                        if (step <= _currentStep) {
+                          setState(() => _currentStep = step);
+                          return;
+                        }
+                        final err = _validateStep(_currentStep, scenario);
+                        if (err != null) {
+                          ScaffoldMessenger.of(
+                            context,
+                          ).showSnackBar(SnackBar(content: Text(err)));
+                          return;
+                        }
+                        setState(() => _currentStep = step);
+                      },
+                      onStepContinue: () async {
+                        final err = _validateStep(_currentStep, scenario);
+                        if (err != null) {
+                          ScaffoldMessenger.of(
+                            context,
+                          ).showSnackBar(SnackBar(content: Text(err)));
+                          return;
+                        }
                         if (_currentStep < steps.length - 1) {
                           setState(() {
                             _currentStep++;
                           });
+                        } else {
+                          await provider.calculate();
                         }
                       },
                       onStepCancel: () {
@@ -161,6 +224,13 @@ class _ArmWizardViewState extends State<_ArmWizardView> {
                   onPressed: provider.isLoading
                       ? null
                       : () async {
+                          final err = _validateScenario(scenario);
+                          if (err != null) {
+                            ScaffoldMessenger.of(
+                              context,
+                            ).showSnackBar(SnackBar(content: Text(err)));
+                            return;
+                          }
                           await provider.calculate();
                         },
                 ),
@@ -303,6 +373,7 @@ class _NumberField extends StatefulWidget {
 
 class _NumberFieldState extends State<_NumberField> {
   late TextEditingController _controller;
+  String? _errorText;
 
   @override
   void initState() {
@@ -316,8 +387,8 @@ class _NumberFieldState extends State<_NumberField> {
     super.didUpdateWidget(oldWidget);
     // Only update text if the external value significantly differs from current input
     // This prevents overwriting user input (e.g. "5.") with formatted value ("5.00")
-    final currentInput = double.tryParse(_controller.text) ?? 0.0;
-    if ((widget.value - currentInput).abs() > 0.001) {
+    final currentInput = CurrencyFormatter.parseCurrency(_controller.text);
+    if (currentInput != null && (widget.value - currentInput).abs() > 0.001) {
       // External update (e.g. preset loaded)
       final newValueFormatted = _format(widget.value);
       if (_controller.text != newValueFormatted) {
@@ -325,6 +396,7 @@ class _NumberFieldState extends State<_NumberField> {
         _controller.selection = TextSelection.collapsed(
           offset: _controller.text.length,
         );
+        _errorText = null;
       }
     }
   }
@@ -347,18 +419,31 @@ class _NumberFieldState extends State<_NumberField> {
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: TextFormField(
         controller: _controller,
-        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        keyboardType: const TextInputType.numberWithOptions(
+          decimal: true,
+          signed: true,
+        ),
         decoration: InputDecoration(
           labelText: widget.label,
           suffixText: widget.suffix,
+          errorText: _errorText,
           border: const OutlineInputBorder(),
         ),
         onChanged: (text) {
-          if (text.isEmpty) return;
-          final parsed = double.tryParse(text);
-          if (parsed != null) {
-            widget.onChanged(parsed);
+          final trimmed = text.trim();
+          if (trimmed.isEmpty) {
+            setState(() => _errorText = 'Required');
+            return;
           }
+          final parsed = CurrencyFormatter.parseCurrency(trimmed);
+          if (parsed == null) {
+            setState(() => _errorText = 'Enter a valid number');
+            return;
+          }
+          if (_errorText != null) {
+            setState(() => _errorText = null);
+          }
+          widget.onChanged(parsed);
         },
       ),
     );

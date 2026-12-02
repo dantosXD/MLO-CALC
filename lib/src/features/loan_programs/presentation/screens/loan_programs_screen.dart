@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:loan_ranger/src/core/navigation/app_router.dart';
 import 'package:loan_ranger/src/core/utils/formatters.dart';
 import 'package:loan_ranger/src/features/calculator/application/providers/calculator_provider.dart';
+import 'package:loan_ranger/src/features/qualification/application/providers/qualifying_ratios_provider.dart';
 import 'package:provider/provider.dart';
 
 import '../../application/providers/loan_programs_provider.dart';
@@ -105,14 +106,28 @@ class LoanProgramsScreen extends StatelessWidget {
     // Select the program
     provider.selectProgram(program);
 
-    // Sync the program's DTI ratios to the calculator
-    final calculatorProvider = context.read<CalculatorProvider>();
-    calculatorProvider.setQualRatio1(program.toQualifyingRatio());
+    // Sync the program's DTI ratios to QualifyingRatiosProvider & CalculatorProvider
+    final ratio = program.toQualifyingRatio();
+    Provider.of<QualifyingRatiosProvider?>(
+      context,
+      listen: false,
+    )?.selectRatio(ratio);
+    Provider.of<CalculatorProvider?>(
+      context,
+      listen: false,
+    )?.setQualRatio1(ratio);
+
+    final housingLabel = program.housingRatio <= 0
+        ? 'N/A'
+        : CurrencyFormatter.formatPercent(program.housingRatio, decimals: 2);
+    final debtLabel = program.debtRatio <= 0
+        ? 'N/A'
+        : CurrencyFormatter.formatPercent(program.debtRatio, decimals: 2);
 
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          'Selected "${program.name}" (${CurrencyFormatter.formatPercent(program.housingRatio, decimals: 2)}/${CurrencyFormatter.formatPercent(program.debtRatio, decimals: 2)})',
+          'Selected "${program.name}" ($housingLabel/$debtLabel)',
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
         ),
@@ -126,11 +141,19 @@ class LoanProgramsScreen extends StatelessWidget {
     LoanProgramsProvider provider,
     LoanProgram program,
   ) async {
-    final newProgram = await provider.duplicateProgram(program);
-    if (context.mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Created "${newProgram.name}"')));
+    try {
+      final newProgram = await provider.duplicateProgram(program);
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Created "${newProgram.name}"')));
+      }
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not duplicate program: $e')),
+        );
+      }
     }
   }
 
@@ -158,11 +181,31 @@ class LoanProgramsScreen extends StatelessWidget {
     );
 
     if (confirmed == true) {
-      await provider.deleteProgram(program.id);
-      if (context.mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Program deleted')));
+      final wasSelected = provider.selectedProgram?.id == program.id;
+      final ratiosProvider = context.mounted
+          ? Provider.of<QualifyingRatiosProvider?>(context, listen: false)
+          : null;
+      final calcProvider = context.mounted
+          ? Provider.of<CalculatorProvider?>(context, listen: false)
+          : null;
+      try {
+        await provider.deleteProgram(program.id);
+        if (wasSelected && provider.selectedProgram != null) {
+          final fallbackRatio = provider.selectedProgram!.toQualifyingRatio();
+          await ratiosProvider?.selectRatio(fallbackRatio);
+          calcProvider?.setQualRatio1(fallbackRatio);
+        }
+        if (context.mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('Program deleted')));
+        }
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Could not delete program: $e')),
+          );
+        }
       }
     }
   }

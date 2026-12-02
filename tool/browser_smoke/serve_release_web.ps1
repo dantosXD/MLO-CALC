@@ -1,6 +1,6 @@
 param(
   [int]$Port = 4173,
-  [string]$Host = '127.0.0.1'
+  [string]$BindHost = '127.0.0.1'
 )
 
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -15,4 +15,4 @@ if (-not $python) {
   throw 'Python is required to serve build/web on 127.0.0.1:4173.'
 }
 
-& $python.Source -m http.server $Port --bind $Host --directory build\web
+& $python.Source -m http.server $Port --bind $BindHost --directory build\web

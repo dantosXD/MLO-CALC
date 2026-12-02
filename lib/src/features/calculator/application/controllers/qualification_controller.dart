@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:loan_ranger/src/core/models/calculation_history.dart';
 import 'package:loan_ranger/src/core/models/qualifying_ratio.dart';
+import 'package:loan_ranger/src/core/scenarios/scenario_catalog.dart';
 import 'package:loan_ranger/src/core/utils/type_utils.dart';
 import 'package:loan_ranger/src/features/calculator/application/controllers/history_controller.dart';
 import 'package:loan_ranger/src/features/calculator/application/controllers/loan_quote_controller.dart';
@@ -32,19 +33,41 @@ class QualificationController with ChangeNotifier {
   double? get monthlyDebt => _state.monthlyDebt;
 
   void hydrateFromSnapshot(CalculatorStateSnapshot snapshot) {
+    final qualScenario = snapshot.scenarioById(
+      ScenarioCatalog.qualificationMaxLoanId,
+    );
+    final metadata = qualScenario?.metadata ?? const <String, Object?>{};
+    QualifyingRatio? ratio1;
+    QualifyingRatio? ratio2;
+    final raw1 = metadata['primaryRatioJson'];
+    if (raw1 is Map) {
+      try {
+        ratio1 = QualifyingRatio.fromJson(Map<String, dynamic>.from(raw1));
+      } catch (_) {}
+    }
+    final raw2 = metadata['secondaryRatioJson'];
+    if (raw2 is Map) {
+      try {
+        ratio2 = QualifyingRatio.fromJson(Map<String, dynamic>.from(raw2));
+      } catch (_) {}
+    }
+
     _state = _state.copyWith(
       annualIncome: snapshot.annualIncome,
       monthlyDebt: snapshot.monthlyDebt,
+      qualRatio1: ratio1,
+      qualRatio2: ratio2,
       clearCalculationError: true,
     );
     notifyListeners();
   }
 
   void restoreFromHistoryEntry(CalculationEntry entry) {
-    _state = _state.copyWith(
+    _state = QualificationState(
       annualIncome: TypeUtils.toDouble(entry.inputs['annualIncome']),
       monthlyDebt: TypeUtils.toDouble(entry.inputs['monthlyDebt']),
-      clearCalculationError: true,
+      qualRatio1: _state.qualRatio1,
+      qualRatio2: _state.qualRatio2,
     );
     notifyListeners();
   }

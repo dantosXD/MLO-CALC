@@ -11,7 +11,13 @@ class ShareTemplateRenderer {
     }
 
     out = out.replaceAll(RegExp(r'\{\{[^}]+\}\}'), '');
-    // Empty tokens leave dangling separators ("a | b |", "| |"); tidy per line.
+    // Empty tokens leave dangling separators ("a | b |", "| |"), greetings ("Hi ,"),
+    // or empty trailing em-dash ("—  ") — tidy per line.
+    out = out.replaceAllMapped(
+      RegExp(r'^(Hi|Hello|Dear)\s+,', multiLine: true),
+      (m) => '${m.group(1)},',
+    );
+    out = out.replaceAll(RegExp(r'\s+—\s*(?=\n|$)'), '');
     out = out.replaceAll(RegExp(r'(?:[ \t]*\|[ \t]*){2,}'), ' | ');
     out = out.replaceAll(RegExp(r'^[ \t]*\|[ \t]*', multiLine: true), '');
     out = out.replaceAll(RegExp(r'[ \t]*\|[ \t]*$', multiLine: true), '');

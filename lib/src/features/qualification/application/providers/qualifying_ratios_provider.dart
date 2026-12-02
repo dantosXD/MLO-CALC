@@ -16,6 +16,7 @@ class QualifyingRatiosProvider with ChangeNotifier {
 
   List<QualifyingRatio> _customRatios = [];
   QualifyingRatio? _selectedRatio;
+  QualifyingRatio? _activeExternalRatio;
   bool _isLoading = true;
 
   QualifyingRatiosProvider({required PreferenceStore preferenceStore})
@@ -27,7 +28,15 @@ class QualifyingRatiosProvider with ChangeNotifier {
   bool get isLoading => _isLoading;
   List<QualifyingRatio> get builtInRatios => DefaultQualifyingRatios.ratios;
   List<QualifyingRatio> get customRatios => _customRatios;
-  List<QualifyingRatio> get allRatios => [...builtInRatios, ..._customRatios];
+  List<QualifyingRatio> get allRatios {
+    final builtInAndCustom = [...builtInRatios, ..._customRatios];
+    final external = _activeExternalRatio;
+    if (external != null && !builtInAndCustom.any((r) => r.id == external.id)) {
+      return [...builtInAndCustom, external];
+    }
+    return builtInAndCustom;
+  }
+
   QualifyingRatio? get selectedRatio => _selectedRatio;
 
   /// Load custom ratios from storage
@@ -76,8 +85,14 @@ class QualifyingRatiosProvider with ChangeNotifier {
 
   /// Select a qualifying ratio
   Future<void> selectRatio(QualifyingRatio ratio) async {
+    final isManaged =
+        builtInRatios.any((r) => r.id == ratio.id) ||
+        _customRatios.any((r) => r.id == ratio.id);
+    _activeExternalRatio = isManaged ? null : ratio;
     _selectedRatio = ratio;
     notifyListeners();
+
+    if (!isManaged) return;
 
     try {
       await _preferences.load();

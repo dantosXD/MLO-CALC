@@ -3,6 +3,8 @@ import 'package:intl/intl.dart';
 import 'package:loan_ranger/src/core/models/amortization_entry.dart';
 import 'package:loan_ranger/src/core/models/loan_parameters_read_model.dart';
 import 'package:loan_ranger/src/core/utils/formatters.dart';
+import 'package:loan_ranger/src/features/calculator/application/states/loan_quote_state.dart';
+import 'package:loan_ranger/src/features/settings/domain/providers/mlo_profile_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
@@ -12,17 +14,26 @@ class ReportService {
 
   static Future<Uint8List> generateLoanReport({
     required LoanParametersReadModel provider,
+    MloProfileProvider? mloProfile,
     String? clientName,
   }) async {
     final doc = pw.Document();
-    final font = await PdfGoogleFonts.nunitoExtraLight();
+    pw.Font? baseFont;
+    try {
+      baseFont = await PdfGoogleFonts.nunitoExtraLight();
+    } catch (_) {
+      baseFont = null;
+    }
 
     doc.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
-        theme: pw.ThemeData.withFont(base: font),
+        theme: pw.ThemeData.withFont(
+          base: baseFont ?? pw.Font.helvetica(),
+          bold: pw.Font.helveticaBold(),
+        ),
         build: (context) => [
-          _buildHeader(clientName),
+          _buildHeader(clientName, mloProfile),
           pw.SizedBox(height: 20),
           _buildLoanSummary(provider),
           pw.SizedBox(height: 20),
@@ -33,7 +44,7 @@ class ReportService {
           if (provider.amortizationData.isNotEmpty)
             _buildAmortizationSummary(provider.amortizationData),
           pw.Divider(),
-          _buildDisclaimer(),
+          _buildDisclaimer(mloProfile),
         ],
       ),
     );
@@ -41,7 +52,22 @@ class ReportService {
     return doc.save();
   }
 
-  static pw.Widget _buildHeader(String? clientName) {
+  static pw.Widget _buildHeader(
+    String? clientName,
+    MloProfileProvider? mloProfile,
+  ) {
+    final hasMlo =
+        mloProfile != null &&
+        (mloProfile.mloName.trim().isNotEmpty ||
+            mloProfile.mloCompany.trim().isNotEmpty ||
+            mloProfile.mloNmls.trim().isNotEmpty);
+    final contactParts = [
+      if (mloProfile?.mloPhone.trim().isNotEmpty ?? false)
+        mloProfile!.mloPhone.trim(),
+      if (mloProfile?.mloEmail.trim().isNotEmpty ?? false)
+        mloProfile!.mloEmail.trim(),
+    ];
+
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
@@ -49,12 +75,31 @@ class ReportService {
           mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
           children: [
             pw.Text(
-              'Loan Estimate Report',
-              style: pw.TextStyle(fontSize: 24, fontWeight: pw.FontWeight.bold),
+              'Mortgage Loan Summary',
+              style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold),
             ),
             pw.Text(DateFormat.yMMMd().format(DateTime.now())),
           ],
         ),
+        if (hasMlo) ...[
+          pw.SizedBox(height: 6),
+          pw.Text(
+            [
+              if (mloProfile.mloName.trim().isNotEmpty)
+                mloProfile.mloName.trim(),
+              if (mloProfile.mloNmls.trim().isNotEmpty)
+                'NMLS #${mloProfile.mloNmls.trim()}',
+              if (mloProfile.mloCompany.trim().isNotEmpty)
+                mloProfile.mloCompany.trim(),
+            ].join(' | '),
+            style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey800),
+          ),
+          if (contactParts.isNotEmpty)
+            pw.Text(
+              contactParts.join(' | '),
+              style: const pw.TextStyle(fontSize: 9, color: PdfColors.grey700),
+            ),
+        ],
         if (clientName != null) ...[
           pw.SizedBox(height: 5),
           pw.Text(
@@ -112,8 +157,13 @@ class ReportService {
               ),
               _buildInfoColumn(
                 'Down Payment',
-                _currency.format(provider.downPayment ?? 0),
-              ), // Simplified
+                provider.downPayment != null
+                    ? LoanQuoteState.formatDownPaymentDisplay(
+                        price: provider.price,
+                        downPayment: provider.downPayment!,
+                      )
+                    : _currency.format(0),
+              ),
               _buildInfoColumn('LTV', _calculateLTV(provider)),
             ],
           ),
@@ -162,7 +212,12 @@ class ReportService {
         pw.Table(
           border: pw.TableBorder.all(color: PdfColors.grey300),
           children: [
-            _buildTableRow('Principal & Interest', provider.payment ?? 0),
+            _buildTableRow(
+              provider.isInterestOnly
+                  ? 'Interest-Only Payment'
+                  : 'Principal & Interest',
+              provider.payment ?? 0,
+            ),
             if (provider.propertyTax != null)
               _buildTableRow('Property Tax', provider.propertyTax! / 12),
             if (provider.homeInsurance != null)
@@ -220,6 +275,10 @@ class ReportService {
 
   static pw.Widget _buildClosingCosts(LoanParametersReadModel provider) {
     final costs = provider.closingCosts;
+    final downPaymentDollars = LoanQuoteState.resolveDownPaymentDollars(
+      price: provider.price,
+      downPayment: provider.downPayment,
+    );
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
@@ -244,7 +303,11 @@ class ReportService {
               'Prepaids (Interest, Taxes, Insurance)',
               costs.totalPrepaids,
             ),
+            if (costs.otherFees > 0)
+              _buildTableRow('Other Fees', costs.otherFees),
             _buildTableRow('Total Closing Costs', costs.total, isTotal: true),
+            if (downPaymentDollars != null && downPaymentDollars > 0)
+              _buildTableRow('Down Payment', downPaymentDollars),
             _buildTableRow(
               'Estimated Cash to Close',
               provider.cashToClose,
@@ -294,11 +357,15 @@ class ReportService {
     );
   }
 
-  static pw.Widget _buildDisclaimer() {
+  static pw.Widget _buildDisclaimer(MloProfileProvider? mloProfile) {
+    final customDisclaimer = mloProfile?.disclaimerText.trim();
+    final text = (customDisclaimer != null && customDisclaimer.isNotEmpty)
+        ? customDisclaimer
+        : 'Disclaimer: This report is for informational purposes only and does not constitute a loan offer or commitment. '
+              'Actual rates, fees, and payments may vary based on creditworthiness, collateral, and market conditions. '
+              'Consult with a qualified Mortgage Loan Officer for official estimates.';
     return pw.Text(
-      'Disclaimer: This report is for informational purposes only and does not constitute a loan offer or commitment. '
-      'Actual rates, fees, and payments may vary based on creditworthiness, collateral, and market conditions. '
-      'Consult with a qualified Mortgage Loan Officer for official estimates.',
+      text,
       style: const pw.TextStyle(fontSize: 8, color: PdfColors.grey600),
       textAlign: pw.TextAlign.center,
     );

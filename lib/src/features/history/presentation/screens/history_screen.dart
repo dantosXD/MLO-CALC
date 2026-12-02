@@ -70,7 +70,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
             const SizedBox(height: 8),
             Expanded(
               child: entries.isEmpty
-                  ? _empty()
+                  ? _empty(
+                      hasFilter: _type != 'all' || _query.isNotEmpty,
+                      onClearFilters: () => setState(() {
+                        _type = 'all';
+                        _query = '';
+                        _searchController.clear();
+                      }),
+                    )
                   : ListView.builder(
                       itemCount: entries.length,
                       padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
@@ -80,10 +87,24 @@ class _HistoryScreenState extends State<HistoryScreen> {
                                 comparison.isSelected(entries[i].id),
                             builder: (context, isSelected, _) => _HistoryCard(
                               entry: entries[i],
-                              onApply: () => calculatorProvider
-                                  .applyHistoryEntry(entries[i]),
-                              onDelete: () =>
-                                  historyController.remove(entries[i].id),
+                              onApply: () {
+                                calculatorProvider.applyHistoryEntry(
+                                  entries[i],
+                                );
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      'Applied "${entries[i].title}" to calculator',
+                                    ),
+                                  ),
+                                );
+                              },
+                              onDelete: () {
+                                historyController.remove(entries[i].id);
+                                context
+                                    .read<ComparisonProvider>()
+                                    .removeSelection(entries[i].id);
+                              },
                               selected: isSelected,
                               selectionMode: _selectionMode,
                               onSelect: () => context
@@ -140,17 +161,29 @@ class _HistoryScreenState extends State<HistoryScreen> {
           Consumer<ComparisonProvider>(
             builder: (context, comparisonProvider, _) {
               if (_selectionMode) {
-                return Tooltip(
-                  message: 'Compare selected',
-                  child: IconButton(
-                    icon: Badge(
-                      label: Text('${comparisonProvider.selectionCount}'),
-                      child: const Icon(Icons.compare_arrows),
+                return Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Tooltip(
+                      message: 'Compare selected',
+                      child: IconButton(
+                        icon: Badge(
+                          label: Text('${comparisonProvider.selectionCount}'),
+                          child: const Icon(Icons.compare_arrows),
+                        ),
+                        onPressed: comparisonProvider.canCompare
+                            ? () => _startComparison(context)
+                            : null,
+                      ),
                     ),
-                    onPressed: comparisonProvider.canCompare
-                        ? () => _startComparison(context)
-                        : null,
-                  ),
+                    Tooltip(
+                      message: 'Exit selection',
+                      child: IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: _toggleSelectionMode,
+                      ),
+                    ),
+                  ],
                 );
               }
               return Tooltip(
@@ -190,7 +223,15 @@ class _HistoryScreenState extends State<HistoryScreen> {
                           ],
                         ),
                       );
-                      if (ok == true) historyController.clear();
+                      if (ok == true) {
+                        historyController.clear();
+                        if (context.mounted) {
+                          context.read<ComparisonProvider>().clearSelections();
+                          if (_selectionMode) {
+                            setState(() => _selectionMode = false);
+                          }
+                        }
+                      }
                     },
             ),
           ),
@@ -242,6 +283,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
       final q = _query.toLowerCase();
       items = items.where(
         (e) =>
+            e.title.toLowerCase().contains(q) ||
             e.summary.toLowerCase().contains(q) ||
             (e.notes ?? '').toLowerCase().contains(q),
       );
@@ -249,22 +291,35 @@ class _HistoryScreenState extends State<HistoryScreen> {
     return items.toList();
   }
 
-  Widget _empty() {
+  Widget _empty({bool hasFilter = false, VoidCallback? onClearFilters}) {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
-        children: const [
-          Icon(Icons.history, size: 64, color: Colors.grey),
-          SizedBox(height: 12),
-          Text(
-            'No history yet',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        children: [
+          Icon(
+            hasFilter ? Icons.search_off : Icons.history,
+            size: 64,
+            color: Colors.grey,
           ),
-          SizedBox(height: 6),
+          const SizedBox(height: 12),
           Text(
-            'Perform a calculation to see it here.',
-            style: TextStyle(color: Colors.grey),
+            hasFilter ? 'No matching calculations' : 'No history yet',
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
           ),
+          const SizedBox(height: 6),
+          Text(
+            hasFilter
+                ? 'Try clearing your search or filter.'
+                : 'Perform a calculation to see it here.',
+            style: const TextStyle(color: Colors.grey),
+          ),
+          if (hasFilter && onClearFilters != null) ...[
+            const SizedBox(height: 12),
+            TextButton(
+              onPressed: onClearFilters,
+              child: const Text('Clear filters'),
+            ),
+          ],
         ],
       ),
     );

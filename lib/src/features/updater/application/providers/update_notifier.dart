@@ -16,12 +16,14 @@ class UpdateNotifier extends ChangeNotifier {
   String? _errorMessage;
   double _downloadProgress = 0;
   bool _dialogDismissed = false;
+  bool _bannerDismissed = false;
 
   UpdateState get state => _state;
   ReleaseInfo? get releaseInfo => _releaseInfo;
   String? get errorMessage => _errorMessage;
   double get downloadProgress => _downloadProgress;
   bool get dialogDismissed => _dialogDismissed;
+  bool get bannerDismissed => _bannerDismissed;
 
   Future<void> checkForUpdate() async {
     _state = UpdateState.checking;
@@ -32,6 +34,7 @@ class UpdateNotifier extends ChangeNotifier {
     switch (result) {
       case UpdateAvailableResult(:final info):
         _releaseInfo = info;
+        _bannerDismissed = false;
         _state = UpdateState.updateAvailable;
       case UpToDateResult():
         _releaseInfo = null;
@@ -93,11 +96,18 @@ class UpdateNotifier extends ChangeNotifier {
 
   void dismissDialog() {
     _dialogDismissed = true;
+    _bannerDismissed = false;
+    notifyListeners();
+  }
+
+  void dismissBanner() {
+    _bannerDismissed = true;
     notifyListeners();
   }
 
   void resetDialogDismissed() {
     _dialogDismissed = false;
+    _bannerDismissed = false;
     notifyListeners();
   }
 }

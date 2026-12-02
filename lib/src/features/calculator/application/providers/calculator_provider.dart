@@ -170,9 +170,10 @@ class CalculatorProvider
   }
 
   /// Pre-fills fields that have no persisted value with MLO-defined defaults.
-  /// Rate/term/downPayment are applied immediately. Tax and insurance rates are
-  /// stored and auto-converted to monthly dollars the first time setPrice is
-  /// called (conversion: price × rate% / 12).
+  /// Rate/term/downPayment are applied immediately (downPaymentPct is skipped
+  /// when restoring a refinance session that already has loanAmount without
+  /// price). Tax and insurance rates are stored and auto-converted to annual
+  /// dollars the first time setPrice is called (conversion: price × rate%).
   void applyDefaultsIfEmpty({
     double? interestRate,
     double? termYears,
@@ -186,7 +187,9 @@ class CalculatorProvider
     if (this.termYears == null && termYears != null) {
       setTermYears(value: termYears);
     }
-    if (downPayment == null && downPaymentPct != null) {
+    if (downPayment == null &&
+        downPaymentPct != null &&
+        !(loanAmount != null && price == null)) {
       setDownPayment(value: downPaymentPct);
     }
     if (propertyTaxRate != null) {
@@ -197,9 +200,28 @@ class CalculatorProvider
     }
   }
 
+  /// Updates the live MLO default escrow rates (annual % of purchase price).
+  void updateEscrowDefaults({double? propertyTaxRate, double? insuranceRate}) {
+    _defaultPropertyTaxRate = propertyTaxRate;
+    _defaultInsuranceRate = insuranceRate;
+  }
+
   @override
   void dispose() {
-    _saveTimer?.cancel();
+    if (_saveTimer?.isActive ?? false) {
+      _saveTimer?.cancel();
+      unawaited(
+        _sessionRepository
+            .save(
+              quoteState: _loanQuoteController.state,
+              qualificationState: _qualificationController.state,
+              historyController: _historyController,
+            )
+            .catchError((_) {}),
+      );
+    } else {
+      _saveTimer?.cancel();
+    }
     _loanQuoteController.removeListener(_handleChildChanged);
     _qualificationController.removeListener(_handleChildChanged);
     _amortizationController.removeListener(_handleChildChanged);
@@ -225,12 +247,12 @@ class CalculatorProvider
 
   void setPrice({double? value}) {
     _loanQuoteController.setPrice(value: value);
-    if (value != null) {
+    if (value != null && _loanQuoteController.inputError == null) {
       if (propertyTax == null && _defaultPropertyTaxRate != null) {
-        setPropertyTax(value: value * _defaultPropertyTaxRate! / 100 / 12);
+        setPropertyTax(value: value * _defaultPropertyTaxRate! / 100);
       }
       if (homeInsurance == null && _defaultInsuranceRate != null) {
-        setHomeInsurance(value: value * _defaultInsuranceRate! / 100 / 12);
+        setHomeInsurance(value: value * _defaultInsuranceRate! / 100);
       }
     }
   }
@@ -342,12 +364,22 @@ class CalculatorProvider
       }
     }
 
-    setIf(request.loanAmount, setLoanAmount);
+    if (request.price != null) {
+      setPrice(value: request.price);
+      setIf(request.downPayment, setDownPayment);
+      if (request.downPayment == null) {
+        setIf(request.loanAmount, setLoanAmount);
+      }
+    } else {
+      setIf(request.loanAmount, setLoanAmount);
+      setIf(request.downPayment, setDownPayment);
+    }
+
     setIf(request.interestRate, setInterestRate);
     setIf(request.termYears, setTermYears);
-    setIf(request.payment, setPayment);
-    setIf(request.price, setPrice);
-    setIf(request.downPayment, setDownPayment);
+    if (request.action != 'calculate_payment') {
+      setIf(request.payment, setPayment);
+    }
     setIf(request.propertyTax, setPropertyTax);
     setIf(request.homeInsurance, setHomeInsurance);
     setIf(request.mortgageInsurance, setMortgageInsurance);

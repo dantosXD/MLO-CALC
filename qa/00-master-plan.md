@@ -14,11 +14,14 @@ for this session). Test method: **run the app live** (Flutter web, Chrome).
 - Persistence: `SharedPreferences` (prefs) + `flutter_secure_storage` (secure). On web these map to
   localStorage / IndexedDB-backed shims — a known risk area to verify live.
 
-## Baseline health (captured before any change)
-- `flutter pub get`: OK (53 transitive packages have newer incompatible versions — informational).
-- `flutter analyze`: **6 issues, 0 errors** (unused import in a test, directive ordering, underscore
-  local, depend_on_referenced_packages in `bin/` helper scripts). Non-blocking.
-- `flutter test`: **254/254 pass**. Unit + widget + golden coverage is solid at the logic level.
+## Baseline health (Round 3 MLO Audit — captured before Round 3 changes)
+- `flutter pub get`: OK.
+- `flutter analyze`: **0 issues** (`No issues found!`).
+- `flutter test --exclude-tags golden`: **377/377 pass**.
+
+## Roles & Perspectives
+- **Mortgage Loan Originator (MLO)**: Primary production user quoting purchase/refinance loans, configuring federal SAFE Act / NMLS branding & disclaimers, running DTI qualification & loan program screening, comparing scenarios, exporting CSVs/PDFs/client shares, and analyzing ARMs, buy-downs, balloons, bi-weekly payoffs, and rent-vs-buy.
+- **Debug / QA Developer**: Debug-only (`kDebugMode`) developer utilities (e.g., `_DevSection` history seeder in Settings).
 
 Implication: defects are most likely in (a) live-web platform behavior, (b) cross-feature
 integration/workflows, (c) untested edge cases, (d) data persistence at scale.
@@ -43,10 +46,10 @@ Adaptive layout breakpoints (main.dart): rail ≥900, extended rail ≥1200, com
 - `qa/bugs/` — one file per confirmed bug with reproduction + evidence.
 - `qa/bugs/BUGLOG.md` — index with severity + status.
 
-## Test phases
-1. [done] Baseline health.
-2. [in progress] Inventory + acceptance criteria + edge cases.
-3. Seed production-scale sanitized local data.
-4. Live user testing per workflow; log bugs w/ evidence.
-5. Triage shared causes/dependencies; fix with regression tests.
-6. Rerun full inventory to clean pass or blocked handoff.
+## Test phases (Round 3 MLO Audit)
+1. [done] Round 3 baseline health (`flutter analyze`: 0 issues; `flutter test --exclude-tags golden`: 377/377 pass).
+2. [done] Inventory delta + MLO acceptance criteria + finite risk-based edge cases across all 4 domains.
+3. [in progress] Log Round 3 bugs (B26–B55) with reproduction evidence; build production-scale sanitized local data (100 entries + sanitized MLO profile/defaults).
+4. [pending] Implement coherent root-cause fixes across Clusters 1–8 with regression tests.
+5. [pending] Live release-web rerun under production-like settings via Playwright/Edge browser smoke suite.
+6. [pending] Clean pass gate (`dart format`, `flutter analyze`, `flutter test`, golden test, live release smoke).

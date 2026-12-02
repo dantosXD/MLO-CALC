@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:loan_ranger/src/core/math/loan_math.dart';
 import 'package:loan_ranger/src/core/utils/formatters.dart';
@@ -142,9 +143,31 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
               ),
             ),
             const SizedBox(height: 12),
-            Text(
-              'Copy the CSV text above to share with borrowers or import into spreadsheets.',
-              style: Theme.of(context).textTheme.bodySmall,
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Copy the CSV text above to share with borrowers or import into spreadsheets.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                FilledButton.icon(
+                  onPressed: () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    await Clipboard.setData(ClipboardData(text: csv));
+                    if (!context.mounted) return;
+                    Navigator.of(context).pop();
+                    messenger.showSnackBar(
+                      const SnackBar(
+                        content: Text('Comparison CSV copied to clipboard'),
+                      ),
+                    );
+                  },
+                  icon: const Icon(Icons.copy),
+                  label: const Text('Copy CSV'),
+                ),
+              ],
             ),
           ],
         ),
@@ -309,7 +332,8 @@ class _SensitivitySectionState extends State<_SensitivitySection> {
     final double? baseTerm = view.termYears;
     final double? baseLoan = view.entry.loanAmount;
     final double? price = view.entry.price;
-    final double? downPaymentPercent = (price != null && baseLoan != null)
+    final double? downPaymentPercent =
+        (price != null && price > 0 && baseLoan != null)
         ? ((price - baseLoan) / price) * 100
         : null;
 
@@ -317,18 +341,18 @@ class _SensitivitySectionState extends State<_SensitivitySection> {
     final double adjustedTerm = ((baseTerm ?? 0) + _termDelta).clamp(5, 40);
 
     double? adjustedLoan;
-    if (price != null && downPaymentPercent != null) {
+    if (price != null && price > 0 && downPaymentPercent != null) {
       final double percent = (downPaymentPercent + _downPaymentDelta).clamp(
         0,
         90,
       );
       adjustedLoan = price * (1 - percent / 100);
-    } else if (baseLoan != null) {
+    } else if (baseLoan != null && baseLoan > 0) {
       adjustedLoan = baseLoan;
     }
 
     double? adjustedPayment;
-    if (adjustedLoan != null) {
+    if (adjustedLoan != null && adjustedLoan > 0 && baseTerm != null) {
       adjustedPayment = _calculatePayment(
         adjustedLoan,
         adjustedRate,
@@ -456,9 +480,14 @@ class _MetricRow extends StatelessWidget {
     Color? color;
     String? deltaLabel;
     if (highlight != null) {
-      color = highlight! < 0 ? Colors.green : Colors.red;
-      deltaLabel =
-          '${highlight! > 0 ? '+' : '-'}${CurrencyFormatter.formatCurrency(highlight!.abs())} /mo';
+      if (highlight!.abs() < 0.005) {
+        color = Theme.of(context).colorScheme.onSurfaceVariant;
+        deltaLabel = '${CurrencyFormatter.formatCurrency(0)} /mo';
+      } else {
+        color = highlight! < 0 ? Colors.green : Colors.red;
+        deltaLabel =
+            '${highlight! > 0 ? '+' : '-'}${CurrencyFormatter.formatCurrency(highlight!.abs())} /mo';
+      }
     }
 
     return Padding(

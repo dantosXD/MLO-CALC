@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:loan_ranger/src/core/models/calculation_history.dart';
+import 'package:loan_ranger/src/core/scenarios/scenario_catalog.dart';
+import 'package:loan_ranger/src/core/utils/decimal_utils.dart';
 import 'package:loan_ranger/src/core/utils/type_utils.dart';
 import 'package:loan_ranger/src/core/validators/financial_validators.dart';
 import 'package:loan_ranger/src/features/calculator/application/controllers/history_controller.dart';
@@ -137,6 +139,26 @@ class LoanQuoteController with ChangeNotifier {
   void hydrateFromSnapshot(CalculatorStateSnapshot snapshot) {
     _manualVariables.clear();
     _manualInputOrder.clear();
+    final purchaseScenario = snapshot.scenarioById(
+      ScenarioCatalog.purchaseQuoteId,
+    );
+    final metadata = purchaseScenario?.metadata ?? const <String, Object?>{};
+    final rawMode = metadata['displayMode'] as String?;
+    final restoredMode = PaymentDisplayMode.values.firstWhere(
+      (m) => m.name == rawMode,
+      orElse: () => PaymentDisplayMode.standardPI,
+    );
+    final restoredIo = metadata['isInterestOnly'] as bool? ?? false;
+    final rawCosts = metadata['closingCosts'];
+    ClosingCosts restoredCosts = const ClosingCosts();
+    if (rawCosts is Map) {
+      try {
+        restoredCosts = ClosingCosts.fromJson(
+          Map<String, dynamic>.from(rawCosts),
+        );
+      } catch (_) {}
+    }
+
     _state = LoanQuoteState(
       loanAmount: snapshot.loanAmount,
       interestRate: snapshot.interestRate,
@@ -148,7 +170,12 @@ class LoanQuoteController with ChangeNotifier {
       homeInsurance: snapshot.homeInsurance,
       mortgageInsurance: snapshot.mortgageInsurance,
       monthlyExpenses: snapshot.monthlyExpenses,
-      closingCosts: _state.closingCosts,
+      closingCosts: restoredCosts,
+      isInterestOnly: restoredIo,
+      displayMode: restoredIo && restoredMode == PaymentDisplayMode.standardPI
+          ? PaymentDisplayMode.interestOnly
+          : restoredMode,
+      presentedValue: purchaseScenario?.results['presentedValue'],
     );
     notifyListeners();
   }
@@ -158,33 +185,34 @@ class LoanQuoteController with ChangeNotifier {
     final results = entry.results;
     _manualVariables.clear();
     _manualInputOrder.clear();
-    _state = _state.copyWith(
-      loanAmount:
-          TypeUtils.toDouble(inputs['loanAmount']) ??
-          TypeUtils.toDouble(results['loanAmount']) ??
-          TypeUtils.toDouble(results['maxLoanAmount']),
+    final restoredPayment =
+        TypeUtils.toDouble(results['payment']) ??
+        TypeUtils.toDouble(results['monthlyPiPayment']) ??
+        TypeUtils.toDouble(inputs['payment']);
+    final restoredLoanAmount =
+        TypeUtils.toDouble(inputs['loanAmount']) ??
+        TypeUtils.toDouble(results['loanAmount']) ??
+        TypeUtils.toDouble(results['maxLoanAmount']);
+    _state = LoanQuoteState(
+      loanAmount: restoredLoanAmount,
       interestRate:
           TypeUtils.toDouble(inputs['interestRate']) ??
           TypeUtils.toDouble(results['interestRate']),
       termYears:
           TypeUtils.toDouble(inputs['termYears']) ??
           TypeUtils.toDouble(results['termYears']),
-      payment:
-          TypeUtils.toDouble(results['payment']) ??
-          TypeUtils.toDouble(inputs['payment']),
+      payment: restoredPayment,
       price: TypeUtils.toDouble(inputs['price']),
       downPayment: TypeUtils.toDouble(inputs['downPayment']),
       propertyTax: TypeUtils.toDouble(inputs['propertyTax']),
       homeInsurance: TypeUtils.toDouble(inputs['homeInsurance']),
       mortgageInsurance: TypeUtils.toDouble(inputs['mortgageInsurance']),
       monthlyExpenses: TypeUtils.toDouble(inputs['monthlyExpenses']),
-      clearCalculationError: true,
       presentedValue:
-          TypeUtils.toDouble(results['payment']) ??
-          TypeUtils.toDouble(inputs['payment']) ??
+          restoredPayment ??
           TypeUtils.toDouble(results['loanAmount']) ??
           TypeUtils.toDouble(results['maxLoanAmount']) ??
-          TypeUtils.toDouble(inputs['loanAmount']),
+          restoredLoanAmount,
       isInterestOnly: false,
       displayMode: PaymentDisplayMode.standardPI,
     );
@@ -401,26 +429,44 @@ class LoanQuoteController with ChangeNotifier {
   }
 
   void estimateClosingCosts() {
-    if (_state.loanAmount == null || _state.price == null) return;
+    if (_state.loanAmount == null) return;
+    final hasPrice = _state.price != null && _state.price! > 0;
     _state = _state.copyWith(
       closingCosts: ClosingCosts.estimate(
         loanAmount: _state.loanAmount!,
-        price: _state.price!,
+        price: hasPrice ? _state.price! : _state.loanAmount!,
+        includeOwnerTitle: hasPrice,
       ),
     );
     notifyListeners();
   }
 
   void toggleInterestOnly() {
+    final nextIo = !_state.isInterestOnly;
+    final nextMode = nextIo
+        ? PaymentDisplayMode.interestOnly
+        : (_state.displayMode == PaymentDisplayMode.interestOnly
+              ? PaymentDisplayMode.standardPI
+              : _state.displayMode);
+
     _state = _state.copyWith(
-      isInterestOnly: !_state.isInterestOnly,
+      isInterestOnly: nextIo,
+      displayMode: nextMode,
       clearCalculationError: true,
     );
-    if (_state.loanAmount != null &&
-        _state.interestRate != null &&
-        _state.termYears != null) {
-      _calculatePayment();
-      return;
+
+    if (_state.loanAmount != null && _state.interestRate != null) {
+      if (_state.termYears != null) {
+        _calculatePayment();
+        return;
+      }
+      if (nextIo) {
+        final ioPayment = DecimalUtils.roundToCents(
+          _state.loanAmount! * (_state.interestRate! / 100 / 12),
+        );
+        _state = _state.copyWith(payment: ioPayment, presentedValue: ioPayment);
+        _unregisterManualInput(_ManualVar.payment);
+      }
     }
     notifyListeners();
   }
@@ -644,14 +690,32 @@ class LoanQuoteController with ChangeNotifier {
       return false;
     }
 
+    final dpValidation = FinancialValidators.validateDownPayment(
+      _state.downPayment!,
+      _state.price,
+    );
+    if (!dpValidation.isValid) {
+      _state = _state.copyWith(calculationError: dpValidation.errorMessage);
+      return false;
+    }
+
     final downPaymentAmount = _state.downPayment! < 100
         ? _state.price! * (_state.downPayment! / 100)
         : _state.downPayment!;
+    final derivedLoan = _state.price! - downPaymentAmount;
+    final loanValidation = FinancialValidators.validateLoanAmount(derivedLoan);
+    if (!loanValidation.isValid) {
+      _state = _state.copyWith(calculationError: loanValidation.errorMessage);
+      return false;
+    }
+
     _state = _state.copyWith(
-      loanAmount: _state.price! - downPaymentAmount,
+      loanAmount: derivedLoan,
+      clearPayment: true,
       clearCalculationError: true,
     );
-    _unregisterManualInput(_ManualVar.loanAmount);
+    _unregisterManualInput(_ManualVar.payment);
+    _registerManualInput(_ManualVar.loanAmount);
     return calculate();
   }
 

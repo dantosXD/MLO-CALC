@@ -46,6 +46,8 @@ class CalculatorSessionRepository {
       metadata: <String, Object?>{
         'displayMode': quoteState.displayMode.name,
         'isInterestOnly': quoteState.isInterestOnly,
+        if (quoteState.closingCosts.total > 0)
+          'closingCosts': quoteState.closingCosts.toJson(),
       },
     );
     final qualificationScenario = ScenarioStateSnapshot(
@@ -59,6 +61,8 @@ class CalculatorSessionRepository {
       metadata: <String, Object?>{
         'primaryRatio': qualificationState.qualRatio1.name,
         'secondaryRatio': qualificationState.qualRatio2.name,
+        'primaryRatioJson': qualificationState.qualRatio1.toJson(),
+        'secondaryRatioJson': qualificationState.qualRatio2.toJson(),
       },
     );
     final snapshot = CalculatorStateSnapshot(

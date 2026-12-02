@@ -236,21 +236,21 @@ class _ShareQuoteDialogState extends State<ShareQuoteDialog> {
       },
     );
 
+    nameController.dispose();
+    subjectController.dispose();
+    bodyController.dispose();
+
     if (result == null) return;
 
-    await provider.upsertCustomTemplate(
+    final savedTemplate = await provider.upsertCustomTemplate(
+      existingId: current.isDefault ? null : current.id,
       name: result.name,
       subject: result.subject,
       body: result.body,
     );
 
-    final updated = provider.allTemplates
-        .where((t) => t.id == 'custom_${_slug(result.name)}')
-        .toList();
-    if (updated.isNotEmpty) {
-      await provider.setTemplateForChannel(_channel, updated.first);
-      _applyTemplate(updated.first);
-    }
+    await provider.setTemplateForChannel(_channel, savedTemplate);
+    _applyTemplate(savedTemplate);
 
     if (!mounted) return;
     ScaffoldMessenger.of(
@@ -372,36 +372,35 @@ class _ShareQuoteDialogState extends State<ShareQuoteDialog> {
       ),
     );
 
+    final subjectText = subjectController.text.trim();
+    nameController.dispose();
+    subjectController.dispose();
+
     if (name == null) return;
 
-    await provider.upsertCustomTemplate(
+    final savedTemplate = await provider.upsertCustomTemplate(
       name: name,
-      subject: subjectController.text.trim().isEmpty
-          ? null
-          : subjectController.text.trim(),
+      subject: subjectText.isEmpty ? null : subjectText,
       body: _bodyController.text,
     );
 
-    if (!mounted) return;
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('Saved template "$name"')));
+    await provider.setTemplateForChannel(_channel, savedTemplate);
+    _applyTemplate(savedTemplate);
 
-    final created = provider.allTemplates
-        .where((t) => t.id == 'custom_${_slug(name)}')
-        .toList();
-    if (created.isNotEmpty) {
-      await provider.setTemplateForChannel(_channel, created.first);
-      _applyTemplate(created.first);
-    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Saved template "${savedTemplate.name}"')),
+    );
   }
 
-  String _slug(String name) {
-    return name
-        .trim()
-        .toLowerCase()
-        .replaceAll(RegExp(r'[^a-z0-9]+'), '_')
-        .replaceAll(RegExp(r'^_+|_+$'), '');
+  Uri _buildLaunchUri(String scheme, Map<String, String> params) {
+    final query = params.entries
+        .map(
+          (e) =>
+              '${Uri.encodeComponent(e.key)}=${Uri.encodeComponent(e.value)}',
+        )
+        .join('&');
+    return Uri.parse('$scheme:?$query');
   }
 
   Future<void> _send() async {
@@ -435,23 +434,17 @@ class _ShareQuoteDialogState extends State<ShareQuoteDialog> {
           break;
 
         case ShareChannel.sms:
-          final uri = Uri(
-            scheme: 'sms',
-            queryParameters: <String, String>{'body': body},
-          );
+          final uri = _buildLaunchUri('sms', <String, String>{'body': body});
           if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
             throw Exception('Unable to open SMS app');
           }
           break;
 
         case ShareChannel.email:
-          final uri = Uri(
-            scheme: 'mailto',
-            queryParameters: <String, String>{
-              if (subject.isNotEmpty) 'subject': subject,
-              'body': body,
-            },
-          );
+          final uri = _buildLaunchUri('mailto', <String, String>{
+            if (subject.isNotEmpty) 'subject': subject,
+            'body': body,
+          });
           if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
             throw Exception('Unable to open email app');
           }
@@ -477,9 +470,10 @@ class _ShareQuoteDialogState extends State<ShareQuoteDialog> {
       }
 
       if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
       Navigator.of(context).pop();
 
-      ScaffoldMessenger.of(context).showSnackBar(
+      messenger.showSnackBar(
         SnackBar(
           content: Text(
             _channel == ShareChannel.copy
@@ -603,7 +597,13 @@ class _ShareQuoteDialogState extends State<ShareQuoteDialog> {
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
-                initialValue: _selectedTemplate?.id,
+                key: ValueKey(
+                  '${_channel.name}_${_selectedTemplate?.id ?? 'none'}',
+                ),
+                initialValue:
+                    templates.any((t) => t.id == _selectedTemplate?.id)
+                    ? _selectedTemplate!.id
+                    : null,
                 decoration: const InputDecoration(
                   labelText: 'Template',
                   border: OutlineInputBorder(),
@@ -642,7 +642,17 @@ class _ShareQuoteDialogState extends State<ShareQuoteDialog> {
                     label: const Text('Edit template'),
                   ),
                   TextButton.icon(
-                    onPressed: _busy ? null : _reapplyIfSafe,
+                    onPressed: _busy || _selectedTemplate == null
+                        ? null
+                        : () {
+                            _applyTemplate(_selectedTemplate!);
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text('Template reapplied'),
+                                duration: Duration(seconds: 2),
+                              ),
+                            );
+                          },
                     icon: const Icon(Icons.refresh),
                     label: const Text('Reapply template'),
                   ),
@@ -1045,6 +1055,42 @@ class _QuoteCardPreview extends StatelessWidget {
             Text(line('P&I', tokens['pi_payment'] ?? '')),
             Text(line('Est PITI', tokens['piti_payment'] ?? '')),
             Text(line('Cash to close (est)', tokens['cash_to_close'] ?? '')),
+            if ((tokens['mlo_name'] ?? '').isNotEmpty ||
+                (tokens['mlo_nmls'] ?? '').isNotEmpty ||
+                (tokens['mlo_company'] ?? '').isNotEmpty ||
+                (tokens['mlo_phone'] ?? '').isNotEmpty ||
+                (tokens['mlo_email'] ?? '').isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text(
+                [
+                  if ((tokens['mlo_name'] ?? '').isNotEmpty)
+                    tokens['mlo_name']!,
+                  if ((tokens['mlo_nmls'] ?? '').isNotEmpty)
+                    tokens['mlo_nmls']!,
+                  if ((tokens['mlo_company'] ?? '').isNotEmpty)
+                    tokens['mlo_company']!,
+                ].join(' | '),
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: scheme.onSurface,
+                ),
+              ),
+              if ((tokens['mlo_phone'] ?? '').isNotEmpty ||
+                  (tokens['mlo_email'] ?? '').isNotEmpty)
+                Text(
+                  [
+                    if ((tokens['mlo_phone'] ?? '').isNotEmpty)
+                      tokens['mlo_phone']!,
+                    if ((tokens['mlo_email'] ?? '').isNotEmpty)
+                      tokens['mlo_email']!,
+                  ].join(' | '),
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+            ],
             const SizedBox(height: 8),
             Text(
               tokens['disclaimer'] ?? '',

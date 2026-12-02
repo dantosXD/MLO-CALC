@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:loan_ranger/src/core/models/amortization_entry.dart';
@@ -83,8 +85,8 @@ class _AmortizationChartState extends State<AmortizationChart> {
                     show: true,
                     drawVerticalLine: false,
                     horizontalInterval: _maxY > 0
-                        ? (_maxY / 5).clamp(10000.0, 200000.0)
-                        : 50000.0,
+                        ? (_maxY / 5).clamp(1.0, double.infinity)
+                        : 1000.0,
                     getDrawingHorizontalLine: (value) {
                       return FlLine(
                         color: colorScheme.outline.withValues(alpha: 0.20),
@@ -104,16 +106,26 @@ class _AmortizationChartState extends State<AmortizationChart> {
                       sideTitles: SideTitles(
                         showTitles: true,
                         reservedSize: 30,
-                        interval: (data.length / 5).ceilToDouble(),
+                        interval: data.length <= 24
+                            ? math.max(1.0, (data.length / 4).ceilToDouble())
+                            : math.max(
+                                12.0,
+                                ((data.length / 5 / 12).ceil() * 12).toDouble(),
+                              ),
                         getTitlesWidget: (value, meta) {
-                          if (value.toInt() >= data.length) {
+                          final index = value.toInt();
+                          if (index < 0 || index >= data.length) {
                             return const Text('');
                           }
-                          final year = (value.toInt() / 12).ceil();
+                          final label = index == 0
+                              ? 'Start'
+                              : data.length <= 24
+                              ? 'Mo ${data[index].month}'
+                              : 'Yr ${(data[index].month / 12).round()}';
                           return Padding(
                             padding: const EdgeInsets.only(top: 8.0),
                             child: Text(
-                              'Yr $year',
+                              label,
                               style: TextStyle(
                                 color: colorScheme.onSurface.withValues(
                                   alpha: 0.70,
@@ -151,7 +163,7 @@ class _AmortizationChartState extends State<AmortizationChart> {
                     ),
                   ),
                   minX: 0,
-                  maxX: data.length.toDouble() - 1,
+                  maxX: math.max(1.0, data.length.toDouble() - 1),
                   minY: 0,
                   maxY: _maxY,
                   lineBarsData: [

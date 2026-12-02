@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:loan_ranger/src/core/math/loan_math.dart';
 import 'package:loan_ranger/src/core/models/amortization_entry.dart';
@@ -115,13 +117,15 @@ class AmortizationService {
     double balance = loanAmount;
     double totalInterest = 0;
     int periods = 0;
+    bool stalled = false;
 
-    while (balance > 0 && periods < 2000) {
+    while (balance > 0 && periods < 2600) {
       final double interestPaid = DecimalUtils.roundToCents(
         balance * biWeeklyRate,
       );
       double principalPaid = biWeeklyPayment - interestPaid;
       if (principalPaid <= 0) {
+        stalled = true;
         break;
       }
       // On final payment, pay off exact remaining balance
@@ -133,12 +137,43 @@ class AmortizationService {
       periods++;
     }
 
+    if (stalled || balance > 0) {
+      return BiWeeklyConversion(
+        biWeeklyPayment: biWeeklyPayment,
+        newTermYears: 0,
+        totalInterest: 0,
+        interestSaved: 0,
+      );
+    }
+
     final double newTermYears = periods / 26;
 
-    final int originalMonths = (termYears * 12).round();
-    final double originalInterest =
-        (monthlyPayment * originalMonths) - loanAmount;
-    final double interestSaved = originalInterest - totalInterest;
+    // Simulate baseline monthly schedule rather than assuming monthlyPayment * originalMonths
+    // matches an overridden or rounded payment.
+    double stdBalance = loanAmount;
+    double originalInterest = 0;
+    final double monthlyRate = interestRate / 100 / 12;
+    final int maxMonths = math.max((termYears * 12).round(), 1200);
+    int stdMonths = 0;
+    while (stdBalance > 0 && stdMonths < maxMonths) {
+      final double stdInterest = DecimalUtils.roundToCents(
+        stdBalance * monthlyRate,
+      );
+      double stdPrincipal = monthlyPayment - stdInterest;
+      if (stdPrincipal <= 0) {
+        break;
+      }
+      if (stdPrincipal > stdBalance) {
+        stdPrincipal = stdBalance;
+      }
+      stdBalance = DecimalUtils.ensureNonNegative(stdBalance - stdPrincipal);
+      originalInterest += stdInterest;
+      stdMonths++;
+    }
+
+    final double interestSaved = stdBalance <= 0
+        ? DecimalUtils.roundToCents(originalInterest - totalInterest)
+        : 0.0;
 
     return BiWeeklyConversion(
       biWeeklyPayment: biWeeklyPayment,

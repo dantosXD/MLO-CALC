@@ -20,6 +20,8 @@ class _QualificationScreenState extends State<QualificationScreen> {
   final _debtController = TextEditingController();
   final _incomeFocusNode = FocusNode();
   final _debtFocusNode = FocusNode();
+  String? _incomeError;
+  String? _debtError;
   CalculatorProvider? _calculatorProvider;
   Listenable? _calcListenable;
 
@@ -187,10 +189,12 @@ class _QualificationScreenState extends State<QualificationScreen> {
                               style: Theme.of(context).textTheme.bodyMedium,
                             ),
                             Text(
-                              CurrencyFormatter.formatPercent(
-                                selectedRatio.housingRatio,
-                                decimals: 2,
-                              ),
+                              selectedRatio.housingRatio <= 0
+                                  ? 'None (N/A)'
+                                  : CurrencyFormatter.formatPercent(
+                                      selectedRatio.housingRatio,
+                                      decimals: 2,
+                                    ),
                               style: Theme.of(context).textTheme.titleMedium
                                   ?.copyWith(fontWeight: FontWeight.bold),
                             ),
@@ -205,10 +209,12 @@ class _QualificationScreenState extends State<QualificationScreen> {
                               style: Theme.of(context).textTheme.bodyMedium,
                             ),
                             Text(
-                              CurrencyFormatter.formatPercent(
-                                selectedRatio.debtRatio,
-                                decimals: 2,
-                              ),
+                              selectedRatio.debtRatio <= 0
+                                  ? 'None (N/A)'
+                                  : CurrencyFormatter.formatPercent(
+                                      selectedRatio.debtRatio,
+                                      decimals: 2,
+                                    ),
                               style: Theme.of(context).textTheme.titleMedium
                                   ?.copyWith(fontWeight: FontWeight.bold),
                             ),
@@ -263,14 +269,27 @@ class _QualificationScreenState extends State<QualificationScreen> {
                     controller: _incomeController,
                     focusNode: _incomeFocusNode,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Annual Income',
                       prefixText: '\$',
-                      border: OutlineInputBorder(),
+                      border: const OutlineInputBorder(),
                       helperText: 'Gross annual income',
+                      errorText: _incomeError,
                     ),
                     onChanged: (value) {
-                      final income = double.tryParse(value);
+                      final trimmed = value.trim();
+                      final income = CurrencyFormatter.parseCurrency(trimmed);
+                      if (trimmed.isNotEmpty &&
+                          (income == null || income <= 0)) {
+                        setState(() {
+                          _incomeError = 'Enter a positive annual income';
+                        });
+                        calculatorProvider.setAnnualIncome(value: null);
+                        return;
+                      }
+                      if (_incomeError != null) {
+                        setState(() => _incomeError = null);
+                      }
                       calculatorProvider.setAnnualIncome(value: income);
                     },
                   ),
@@ -279,14 +298,26 @@ class _QualificationScreenState extends State<QualificationScreen> {
                     controller: _debtController,
                     focusNode: _debtFocusNode,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       labelText: 'Monthly Debt Payments',
                       prefixText: '\$',
-                      border: OutlineInputBorder(),
+                      border: const OutlineInputBorder(),
                       helperText: 'Total monthly debt obligations',
+                      errorText: _debtError,
                     ),
                     onChanged: (value) {
-                      final debt = double.tryParse(value);
+                      final trimmed = value.trim();
+                      final debt = CurrencyFormatter.parseCurrency(trimmed);
+                      if (trimmed.isNotEmpty && (debt == null || debt < 0)) {
+                        setState(() {
+                          _debtError = 'Enter a valid non-negative debt';
+                        });
+                        calculatorProvider.setMonthlyDebt(value: null);
+                        return;
+                      }
+                      if (_debtError != null) {
+                        setState(() => _debtError = null);
+                      }
                       calculatorProvider.setMonthlyDebt(value: debt);
                     },
                   ),
@@ -366,6 +397,15 @@ class _QualificationScreenState extends State<QualificationScreen> {
                                 calculatorProvider.calculateMaxQualifyingLoan(
                                   useRatio1: true,
                                 );
+                                final error = calculatorProvider
+                                    .qualificationController
+                                    .inputError;
+                                if (error != null) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text(error)),
+                                  );
+                                  return;
+                                }
                                 _showResultDialog(
                                   context,
                                   'Maximum Qualifying Loan',
@@ -392,6 +432,15 @@ class _QualificationScreenState extends State<QualificationScreen> {
                                 calculatorProvider.calculateMinimumIncome(
                                   useRatio1: true,
                                 );
+                                final error = calculatorProvider
+                                    .qualificationController
+                                    .inputError;
+                                if (error != null) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text(error)),
+                                  );
+                                  return;
+                                }
                                 _showResultDialog(
                                   context,
                                   'Minimum Required Income',
@@ -654,6 +703,8 @@ class _QualificationScreenState extends State<QualificationScreen> {
                               _showRatioEditor(context, ratio);
                             },
                             onDelete: () async {
+                              final calcProvider = context
+                                  .read<CalculatorProvider>();
                               final confirm = await showDialog<bool>(
                                 context: context,
                                 builder: (ctx) => AlertDialog(
@@ -674,6 +725,11 @@ class _QualificationScreenState extends State<QualificationScreen> {
                               );
                               if (confirm == true) {
                                 await provider.deleteRatio(ratio.id);
+                                if (provider.selectedRatio != null) {
+                                  calcProvider.setQualRatio1(
+                                    provider.selectedRatio!,
+                                  );
+                                }
                               }
                             },
                           ),
@@ -864,16 +920,9 @@ class _RatioEditorDialogState extends State<_RatioEditorDialog> {
 
   Future<void> _submit() async {
     final name = _nameController.text.trim();
+    final descText = _descController.text.trim();
     final housingText = _housingController.text.trim();
     final debtText = _debtController.text.trim();
-
-    final housing = housingText.isEmpty
-        ? (widget.ratio?.housingRatio ?? 28.0)
-        : (double.tryParse(housingText) ??
-              (widget.ratio?.housingRatio ?? 28.0));
-    final debt = debtText.isEmpty
-        ? (widget.ratio?.debtRatio ?? 36.0)
-        : (double.tryParse(debtText) ?? (widget.ratio?.debtRatio ?? 36.0));
 
     if (name.isEmpty) {
       ScaffoldMessenger.of(
@@ -882,26 +931,51 @@ class _RatioEditorDialogState extends State<_RatioEditorDialog> {
       return;
     }
 
+    final housing = double.tryParse(housingText);
+    final debt = double.tryParse(debtText);
+    if (housing == null ||
+        debt == null ||
+        housing < 0 ||
+        housing > 100 ||
+        debt < 0 ||
+        debt > 100) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Ratios must be valid numbers (0-100%)')),
+      );
+      return;
+    }
+    if (housing <= 0 && debt <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('At least one DTI ratio must be greater than 0%'),
+        ),
+      );
+      return;
+    }
+
     final provider = context.read<QualifyingRatiosProvider>();
+    final calculatorProvider = Provider.of<CalculatorProvider?>(
+      context,
+      listen: false,
+    );
     final isEditing = widget.ratio != null;
 
     if (isEditing) {
-      await provider.updateRatio(
-        widget.ratio!.copyWith(
-          name: name,
-          description: _descController.text.trim().isEmpty
-              ? null
-              : _descController.text.trim(),
-          housingRatio: housing,
-          debtRatio: debt,
-        ),
+      final updated = widget.ratio!.copyWith(
+        name: name,
+        description: descText.isEmpty ? null : descText,
+        clearDescription: descText.isEmpty,
+        housingRatio: housing,
+        debtRatio: debt,
       );
+      await provider.updateRatio(updated);
+      if (provider.selectedRatio?.id == updated.id) {
+        calculatorProvider?.setQualRatio1(updated);
+      }
     } else {
       await provider.addRatio(
         name: name,
-        description: _descController.text.trim().isEmpty
-            ? null
-            : _descController.text.trim(),
+        description: descText.isEmpty ? null : descText,
         housingRatio: housing,
         debtRatio: debt,
       );

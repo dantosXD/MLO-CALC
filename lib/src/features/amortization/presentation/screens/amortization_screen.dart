@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:loan_ranger/src/core/models/amortization_entry.dart';
@@ -101,7 +103,11 @@ class AmortizationScreen extends StatelessWidget {
                 loanAmount: quoteController.loanAmount ?? 0,
                 interestRate: quoteController.interestRate ?? 0,
                 termYears: quoteController.termYears ?? 30,
-                monthlyPayment: quoteController.payment ?? 0,
+                monthlyPayment:
+                    quoteController.payment ??
+                    (amortizationController.amortizationData.isNotEmpty
+                        ? amortizationController.amortizationData.first.payment
+                        : 0),
               ),
             ),
             SliverToBoxAdapter(
@@ -460,28 +466,61 @@ class _PayoffMilestonesCardState extends State<_PayoffMilestonesCard> {
   }
 
   ({int monthsSaved, double interestSaved, double totalYears})
-  _computePrepaymentImpact(double extra) {
+  _computePrepaymentImpact(double rawExtra) {
+    final extra = math.max(0.0, rawExtra);
     if (widget.loanAmount <= 0 ||
         widget.termYears <= 0 ||
-        widget.monthlyPayment <= 0) {
+        widget.monthlyPayment <= 0 ||
+        extra <= 0) {
       return (monthsSaved: 0, interestSaved: 0.0, totalYears: widget.termYears);
     }
 
     final r = widget.interestRate / 100 / 12;
     final stdTotalMonths = (widget.termYears * 12).round();
-    final stdTotalInterest =
-        (widget.monthlyPayment * stdTotalMonths) - widget.loanAmount;
+
+    double stdBalance = widget.loanAmount;
+    double stdTotalInterest = 0;
+    int stdMonths = 0;
+    bool stdStalled = false;
+
+    while (stdBalance > 0.01 && stdMonths < stdTotalMonths * 2) {
+      final interest = stdBalance * r;
+      final principal = widget.monthlyPayment - interest;
+      if (principal <= 0) {
+        stdStalled = true;
+        break;
+      }
+      stdTotalInterest += interest;
+      stdMonths++;
+      if (principal >= stdBalance) {
+        stdBalance = 0;
+        break;
+      } else {
+        stdBalance -= principal;
+      }
+    }
+
+    if (stdStalled || stdBalance > 0.01) {
+      return (monthsSaved: 0, interestSaved: 0.0, totalYears: widget.termYears);
+    }
 
     double balance = widget.loanAmount;
     double extraTotalInterest = 0;
     int monthsWithExtra = 0;
     final totalMonthly = widget.monthlyPayment + extra;
 
-    while (balance > 0.01 && monthsWithExtra < stdTotalMonths * 2) {
-      monthsWithExtra++;
+    while (balance > 0.01 && monthsWithExtra < stdMonths * 2) {
       final interest = balance * r;
-      extraTotalInterest += interest;
       final principal = totalMonthly - interest;
+      if (principal <= 0) {
+        return (
+          monthsSaved: 0,
+          interestSaved: 0.0,
+          totalYears: widget.termYears,
+        );
+      }
+      extraTotalInterest += interest;
+      monthsWithExtra++;
       if (principal >= balance) {
         balance = 0;
         break;
@@ -490,10 +529,7 @@ class _PayoffMilestonesCardState extends State<_PayoffMilestonesCard> {
       }
     }
 
-    final monthsSaved = (stdTotalMonths - monthsWithExtra).clamp(
-      0,
-      stdTotalMonths,
-    );
+    final monthsSaved = (stdMonths - monthsWithExtra).clamp(0, stdMonths);
     final interestSaved = (stdTotalInterest - extraTotalInterest).clamp(
       0.0,
       double.infinity,
@@ -544,7 +580,14 @@ class _PayoffMilestonesCardState extends State<_PayoffMilestonesCard> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final extra = double.tryParse(_extraPaymentController.text) ?? 0.0;
+    final isDark = theme.brightness == Brightness.dark;
+    final highlightColor = isDark
+        ? Colors.green.shade300
+        : Colors.green.shade800;
+    final parsedExtra =
+        double.tryParse(_extraPaymentController.text.replaceAll(',', '')) ??
+        0.0;
+    final extra = math.max(0.0, parsedExtra);
     final impact = _computePrepaymentImpact(extra);
     final yearsSaved = (impact.monthsSaved / 12).toStringAsFixed(1);
 
@@ -636,14 +679,14 @@ class _PayoffMilestonesCardState extends State<_PayoffMilestonesCard> {
                         extra > 0 ? '$yearsSaved yrs' : '0 yrs',
                         style: theme.textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.bold,
-                          color: Colors.green.shade800,
+                          color: highlightColor,
                         ),
                       ),
                       Text(
                         '(${impact.monthsSaved} months)',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 10,
-                          color: Colors.black54,
+                          color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
                     ],
@@ -661,12 +704,15 @@ class _PayoffMilestonesCardState extends State<_PayoffMilestonesCard> {
                         CurrencyFormatter.formatCurrency(impact.interestSaved),
                         style: theme.textTheme.titleMedium?.copyWith(
                           fontWeight: FontWeight.bold,
-                          color: Colors.green.shade800,
+                          color: highlightColor,
                         ),
                       ),
-                      const Text(
+                      Text(
                         'Total lifetime savings',
-                        style: TextStyle(fontSize: 10, color: Colors.black54),
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ],
                   ),
@@ -688,10 +734,10 @@ class _PayoffMilestonesCardState extends State<_PayoffMilestonesCard> {
                       height: 14,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : const Icon(
+                  : Icon(
                       Icons.auto_awesome,
                       size: 16,
-                      color: Colors.purple,
+                      color: theme.colorScheme.primary,
                     ),
               label: const Text('✨ AI Prepayment Strategy'),
             ),

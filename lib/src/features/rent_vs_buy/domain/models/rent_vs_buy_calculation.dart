@@ -74,10 +74,13 @@ class RentVsBuyInputs {
     required this.analysisYears,
   });
 
-  double get downPaymentAmount => homePrice * (downPaymentPercent / 100);
-  double get loanAmount => homePrice - downPaymentAmount;
-  double get ltv => (loanAmount / homePrice) * 100;
-  double get closingCostsAmount => homePrice * (closingCostsPercent / 100);
+  double get downPaymentAmount =>
+      (homePrice * (downPaymentPercent / 100)).clamp(0.0, homePrice);
+  double get loanAmount =>
+      (homePrice - downPaymentAmount).clamp(0.0, double.infinity);
+  double get ltv => homePrice > 0 ? (loanAmount / homePrice) * 100 : 0.0;
+  double get closingCostsAmount =>
+      (homePrice * (closingCostsPercent / 100)).clamp(0.0, double.infinity);
   double get totalUpfrontCost => downPaymentAmount + closingCostsAmount;
 }
 

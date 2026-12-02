@@ -367,18 +367,55 @@ class _CalculatorDefaultsSectionState
   }
 
   Future<void> _save() async {
+    double? parseOptional(String text) {
+      final t = text.trim();
+      if (t.isEmpty) return null;
+      return double.tryParse(t) ?? double.nan;
+    }
+
+    final rate = parseOptional(_rateCtrl.text);
+    final term = parseOptional(_termCtrl.text);
+    final down = parseOptional(_downCtrl.text);
+    final tax = parseOptional(_taxCtrl.text);
+    final ins = parseOptional(_insCtrl.text);
+
+    String? validationError;
+    if (rate != null && (rate.isNaN || rate < 0 || rate > 100)) {
+      validationError = 'Default interest rate must be between 0% and 100%.';
+    } else if (term != null && (term.isNaN || term <= 0 || term > 50)) {
+      validationError = 'Default term must be between 1 and 50 years.';
+    } else if (down != null && (down.isNaN || down < 0 || down > 100)) {
+      validationError = 'Default down payment must be between 0% and 100%.';
+    } else if (tax != null && (tax.isNaN || tax < 0 || tax > 25)) {
+      validationError = 'Default property tax rate must be between 0% and 25%.';
+    } else if (ins != null && (ins.isNaN || ins < 0 || ins > 25)) {
+      validationError = 'Default insurance rate must be between 0% and 25%.';
+    }
+
+    if (validationError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(validationError),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
+    final calculator = Provider.of<CalculatorProvider?>(context, listen: false);
     await context.read<MloProfileProvider>().saveCalculatorDefaults(
-      interestRate: double.tryParse(_rateCtrl.text),
-      termYears: double.tryParse(_termCtrl.text),
-      downPaymentPct: double.tryParse(_downCtrl.text),
-      propertyTaxRate: double.tryParse(_taxCtrl.text),
-      insuranceRate: double.tryParse(_insCtrl.text),
+      interestRate: rate,
+      termYears: term,
+      downPaymentPct: down,
+      propertyTaxRate: tax,
+      insuranceRate: ins,
     );
+    calculator?.updateEscrowDefaults(propertyTaxRate: tax, insuranceRate: ins);
     if (!mounted) return;
     setState(() => _dirty = false);
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Defaults saved — applied to new sessions'),
+        content: Text('Defaults saved — escrow rates updated for price edits'),
         behavior: SnackBarBehavior.floating,
         duration: Duration(seconds: 2),
       ),
@@ -665,7 +702,7 @@ class _AiVoiceSection extends StatelessWidget {
         ListTile(
           leading: Icon(
             hasKey ? Icons.auto_awesome : Icons.key_outlined,
-            color: hasKey ? Colors.purple : null,
+            color: hasKey ? Theme.of(context).colorScheme.primary : null,
           ),
           title: const Text('Gemini API Key'),
           subtitle: hasKey
@@ -772,7 +809,11 @@ class _ApiKeySheetState extends State<_ApiKeySheet> {
         children: [
           Row(
             children: [
-              const Icon(Icons.auto_awesome, color: Colors.purple, size: 20),
+              Icon(
+                Icons.auto_awesome,
+                color: Theme.of(context).colorScheme.primary,
+                size: 20,
+              ),
               const SizedBox(width: 8),
               Text(
                 'Gemini API Key',
@@ -785,9 +826,9 @@ class _ApiKeySheetState extends State<_ApiKeySheet> {
           const SizedBox(height: 8),
           Text(
             'An API key enables advanced conversational queries, client pitches, and underwriting insights. Free keys are available from Google AI Studio.',
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: Colors.black87),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
           ),
           const SizedBox(height: 14),
           TextField(
@@ -891,9 +932,12 @@ class _ApiKeySheetState extends State<_ApiKeySheet> {
             ],
           ),
           const SizedBox(height: 8),
-          const Text(
+          Text(
             'Saved locally using hardware-backed secure storage.',
-            style: TextStyle(fontSize: 11, color: Colors.black54),
+            style: TextStyle(
+              fontSize: 11,
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
             textAlign: TextAlign.center,
           ),
         ],

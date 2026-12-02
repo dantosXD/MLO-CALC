@@ -12,7 +12,7 @@ Scope: Settings screen + all settings-related providers, Workspace Dashboard, Ma
 - App bar "More" popup menu (`⋮`/gear icon) → **Settings** → `AppRouter.openSettings()` pushes `SettingsScreen` via `MaterialPageRoute`.
   - Entry point: `lib/main.dart:337-338` (`case 'settings': context.read<AppRouter>().openSettings();`)
   - Router: `lib/src/core/navigation/app_router.dart:69-71`
-- Single scrollable `ListView` with 6 sections separated by `Divider(height: 32)`: MLO Profile, Disclaimer, Calculator Defaults, Appearance, Calculator Layout, AI/Voice (`settings_screen.dart:17-30`).
+- Single scrollable `ListView` with **7 sections in release** (8 in debug) separated by `Divider(height: 32)`: MLO Profile, Disclaimer, Calculator Defaults, Appearance, Calculator Layout, Gemini AI & Voice Assistant, App Updates (`_UpdateSection`), and debug-only Developer (`_DevSection`, `kDebugMode`) (`settings_screen.dart:19-37`).
 - **Note**: Share-template management and Qualifying-Ratio selection are NOT on this screen despite being settings-like. Share templates are managed inline inside `ShareQuoteDialog` (`lib/src/features/share/presentation/dialogs/share_quote_dialog.dart`), reached from the app-bar share icon, not from Settings. Qualifying ratio selection/CRUD lives in `qualification_screen.dart`, not Settings. Flag this as a possible IA/discoverability gap for QA (testers may expect these under Settings).
 
 ### 1.1 MLO Profile section
@@ -22,10 +22,10 @@ Provider: `MloProfileProvider` (`lib/src/features/settings/domain/providers/mlo_
 | Field | Label | Keyboard type | Validation | Persist target |
 |---|---|---|---|---|
 | Full Name | "Full Name" | text | none (any string, trimmed on save) | SecureStore key `mlo_name` |
-| NMLS # | "NMLS #" | `TextInputType.number` | **none enforced** — no min length, no numeric-only regex, no required check | SecureStore key `mlo_nmls` |
+| NMLS # | "NMLS #" | `TextInputType.number` | `validateMloProfile`: if non-empty, `^\d{1,10}$` (`settings_screen.dart:48-58`) | SecureStore key `mlo_nmls` |
 | Company/Brokerage | "Company / Brokerage" | text | none | **PreferenceStore** (shared prefs) key `mlo_company` — NOT secure store, despite being business PII |
 | Phone | "Phone" | `TextInputType.phone` | none | SecureStore key `mlo_phone` |
-| Email | "Email" | `TextInputType.emailAddress` | none (no email-format validation) | SecureStore key `mlo_email` |
+| Email | "Email" | `TextInputType.emailAddress` | `validateMloProfile`: if non-empty, `^[^@\s]+@[^@\s]+\.[^@\s]+$` (`settings_screen.dart:54-56`) | SecureStore key `mlo_email` |
 
 Behavior rules:
 - Fields are pre-filled once via `didChangeDependencies` guarded by `_initialized` flag (`settings_screen.dart:86-97`); provider is read once via `context.read` — no live external-update reflection while screen open.
@@ -56,15 +56,14 @@ Fields (all optional numeric, `TextInputType.number` or `numberWithOptions(decim
 | Insurance Rate % | 0.5 | `mlo_default_ins_rate` |
 
 - All persist to **PreferenceStore** (`_saveOptionalDouble`, `mlo_profile_provider.dart:135-141`) — clearing a field (`double.tryParse('')` → null) calls `_preferences.remove(key)`.
-- **Behavior rule**: These defaults are applied only once, at bootstrap, "if empty" — `AppBootstrapGate._bootstrap()` calls `calculator.applyDefaultsIfEmpty(interestRate:, termYears:)` (`app_bootstrap_gate.dart:63-66`). Only **interest rate and term years** are actually wired into the calculator; down payment %, tax rate, and insurance rate are saved/loaded but **never consumed anywhere** (no call sites found for `defaultDownPaymentPct`, `defaultPropertyTaxRate`, `defaultInsuranceRate` outside the provider itself) — likely dead/unfinished feature. QA should verify these 3 fields have any observable effect (expected: none currently).
-- Snackbar: "Defaults saved — applied to new sessions" — may mislead the user for the 3 unused fields.
+- **Behavior rule**: Applied at bootstrap via `AppBootstrapGate._bootstrap()` → `calculator.applyDefaultsIfEmpty(...)` (`app_bootstrap_gate.dart:73-79`, `calculator_provider.dart:176-198`). `interestRate`, `termYears`, and `downPaymentPct` pre-fill if null; `propertyTaxRate` and `insuranceRate` are stored and applied on the first `setPrice()` call (with a 12× division bug fixed in Round 3).
+- Snackbar: "Defaults saved — applied to new sessions".
 
 ### 1.4 Appearance section
 Provider: `ThemeProvider` (`lib/src/core/theme/theme_provider.dart`) + `MloProfileProvider.accentColorValue`.
 
-- **Dark Mode toggle**: `SwitchListTile`, bound to `theme.themeMode == ThemeMode.dark`, `onChanged` calls `theme.toggleTheme()` (`settings_screen.dart:488-497`).
-  - `ThemeProvider.toggleTheme()` only flips `light ⇄ dark` (`theme_provider.dart:8-13`) — **no `ThemeMode.system` option anywhere in the app.**
-  - **Critical**: `ThemeProvider` has **no persistence at all** — no `PreferenceStore`, no `load()`. `_themeMode` always initializes to `ThemeMode.light` (`theme_provider.dart:4`). Dark mode selection **does not survive app restart**. This looks like a genuine bug/gap given every other setting in this screen persists.
+- **Dark Mode toggle**: `SwitchListTile`, bound to `theme.themeMode == ThemeMode.dark`, `onChanged` calls `theme.toggleTheme()` (`settings_screen.dart:524-533`).
+  - `ThemeProvider.toggleTheme()` flips `light ⇄ dark` (`theme_provider.dart:28-39`) and persists `'themeMode'` (`'dark'`/`'light'`) via `PreferenceStore`, loaded during bootstrap (`app_bootstrap_gate.dart:67`). **No `ThemeMode.system` option in the UI.**
 - **Accent Color**: 8 fixed swatches (Teal/Navy/Indigo/Violet/Emerald/Amber/Rose/Slate — `settings_screen.dart:468-477`) rendered as tappable circles in a `Wrap`. Tap → `MloProfileProvider.setAccentColor(int)` (`settings_screen.dart:518-520`).
   - Persists as `.toString()` of the ARGB int to PreferenceStore key `mlo_accent_color` (`mlo_profile_provider.dart:129-133`); reloaded via `int.tryParse(...) ?? 0xFF0891B2` fallback (`mlo_profile_provider.dart:68-71`).
   - Selected swatch shown via `onSurface`-colored 3px border + check icon + glow shadow (`settings_screen.dart:529-554`).
@@ -75,23 +74,10 @@ Provider: `LayoutPreferenceProvider` (persists via `PreferenceStore`, not read i
 - Two `RadioListTile<CalculatorLayout>` — Classic vs Modern (both marked `// ignore: deprecated_member_use`, meaning `RadioListTile.groupValue`/`onChanged` are already deprecated Flutter APIs — future SDK upgrade risk).
 - `onChanged` calls `pref.setLayout(v!)`.
 
-### 1.6 AI / Voice (NLP) section
-Provider: `NlpSettingsProvider` (`lib/src/features/nlp/application/providers/nlp_settings_provider.dart`)
-
-**Input/entry**: `ListTile` "Gemini API Key", subtitle shows "Configured" (green) if `apiKey != null`, else "Not set" (`settings_screen.dart:626-634`). Tapping opens a **modal bottom sheet** (`showModalBottomSheet`, `isScrollControlled: true`, `settings_screen.dart:643-712`).
-
-**Modal contents**:
-- `TextField` "API Key", `obscureText: true`, prefilled with current key (`settings_screen.dart:665-674`).
-- "Save" button (`ElevatedButton.icon`) → `settings.setApiKey(controller.text)` → pop + snackbar "API key saved".
-- "Clear" button (`TextButton`) → clears controller, `settings.setApiKey(null)` → pop + snackbar "API key cleared".
-- Static caption: "Stored locally using secure storage." (`settings_screen.dart:704-707`).
-
-**Behavior rules / persistence**:
-- `NlpSettingsProvider.setApiKey()` trims input; if null/empty, deletes from `SecureStore` (`nlp_settings_provider.dart:83-96`); otherwise writes to `SecureStore` key `geminiApiKey`.
-- **No validation of API key format/length before saving** — any string, including empty-after-trim, whitespace-only, or garbage, is accepted and marked "Configured" as long as it's non-empty after trim.
-- **Legacy migration**: on `load()`, if SecureStore has no key, falls back to reading the same key name (`geminiApiKey`) from the old `PreferenceStore` (unencrypted shared prefs), migrates it into SecureStore, then deletes the legacy value (`nlp_settings_provider.dart:58-67`). On every `setApiKey` call it also proactively removes the legacy key (`nlp_settings_provider.dart:90,95`) — so a stale plaintext key cannot linger once any settings action is taken, but **could still linger from a previous app version until the user opens Settings or otherwise triggers `load()`**.
-- `load()` errors are swallowed (`catch (e) { ... _apiKey = null; }`, `nlp_settings_provider.dart:68-72`) — a SecureStore failure silently presents as "Not set" rather than surfacing an error to the user.
-- No key format validation happens against the real Gemini API until actually used for a query elsewhere.
+### 1.6 Gemini AI & Voice Assistant + App Updates + Developer Sections
+- **AI / Voice (`_AiVoiceSection`, `settings_screen.dart:649-903`)**: `ListTile` `"Gemini API Key"`, subtitle `"Configured & Active"` / `"Not set (using offline calculation engine)"`; opens modal bottom sheet with `obscureText` field, `"Test Key"` button (`NLPCalculatorService.testApiKey`), `"Save"`, `"Clear"`, and hardware-backed secure storage notice.
+- **App Updates (`_UpdateSection`, `settings_screen.dart:997-1062`)**: shows current update status, `"Check Now"` / `"Install"` button, opens `UpdateDialog` (`update_dialog.dart`).
+- **Developer (`_DevSection`, `settings_screen.dart:35, 946-993`, `kDebugMode` only)**: `"Seed test history data"` calls `CalculatorProvider.seedDevData()` (`DevSeederService`).
 
 ### Acceptance criteria — Settings screen
 1. Given a first-run profile, When Settings opens, Then all MLO Profile fields are empty and "Save Profile" is disabled.
@@ -273,5 +259,5 @@ Behavior detail:
 | `unit_tax_insurance`, `unit_down_payment`, `unit_term` | PreferenceStore | Unit conversion toggles |
 | `qualifying_ratios_custom`, `qualifying_ratio_selected` | PreferenceStore | Qualifying ratios (out of scope screen, referenced for completeness) |
 | `shareCustomTemplates`, `shareSelectedTemplate_<channel>` | PreferenceStore | Share templates (out of scope screen, referenced for completeness) |
-| *(none)* | **not persisted** | Theme mode (dark/light) — resets to light every launch |
-| `layout_preference` (see `layout_preference_provider.dart`) | PreferenceStore | Calculator layout (Classic/Modern) — persists normally, unlike theme mode |
+| `themeMode` | PreferenceStore | Theme mode (`'dark'` / `'light'`) |
+| `calculator_layout` (`layout_preference_provider.dart:7`) | PreferenceStore | Calculator layout (Classic/Modern) |

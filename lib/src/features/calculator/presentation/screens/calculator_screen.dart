@@ -150,6 +150,10 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
         key == LogicalKeyboardKey.delete) {
       displayProvider.backspace();
     }
+    // Percent
+    else if (key == LogicalKeyboardKey.percent) {
+      displayProvider.calculatePercent();
+    }
   }
 
   @override
@@ -247,6 +251,8 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                                       calculatorProvider.setLoanAmount(
                                         value: value,
                                       );
+                                    } else {
+                                      calculatorProvider.calculateLoanAmount();
                                     }
                                   },
                                   onDoubleTap: () => _clearField(
@@ -334,7 +340,9 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                                     final value = double.tryParse(
                                       displayProvider.displayValue,
                                     );
-                                    if (value != null && value != 0) {
+                                    if (value != null &&
+                                        (value != 0 ||
+                                            displayProvider.hasTypedInput)) {
                                       displayProvider.clear();
                                       calculatorProvider.setDownPayment(
                                         value: value,
@@ -378,7 +386,9 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                                     final value = double.tryParse(
                                       displayProvider.displayValue,
                                     );
-                                    if (value != null && value != 0) {
+                                    if (value != null &&
+                                        (value != 0 ||
+                                            displayProvider.hasTypedInput)) {
                                       displayProvider.clear();
                                       calculatorProvider.setPropertyTax(
                                         value: value,
@@ -395,7 +405,9 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                                     final value = double.tryParse(
                                       displayProvider.displayValue,
                                     );
-                                    if (value != null && value != 0) {
+                                    if (value != null &&
+                                        (value != 0 ||
+                                            displayProvider.hasTypedInput)) {
                                       displayProvider.clear();
                                       calculatorProvider.setHomeInsurance(
                                         value: value,
@@ -621,7 +633,7 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
     // Wrap with KeyboardListener only on desktop
     return isDesktop
         ? KeyboardListener(
-            focusNode: _focusNode..requestFocus(),
+            focusNode: _focusNode,
             autofocus: true,
             onKeyEvent: (event) =>
                 _handleKeyPress(event, displayProvider, calculatorProvider),
@@ -653,45 +665,48 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (context) => Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Payment Options',
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 16),
-            SwitchListTile(
-              title: const Text('Interest Only Payment'),
-              subtitle: Text(
-                provider.isInterestOnly
-                    ? 'Calculating interest-only payment'
-                    : 'Standard P&I payment',
-                style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+      builder: (sheetContext) => Consumer<CalculatorProvider>(
+        builder: (context, liveProvider, _) => Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Payment Options',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+                textAlign: TextAlign.center,
               ),
-              value: provider.isInterestOnly,
-              onChanged: (value) {
-                provider.toggleInterestOnly();
-              },
-              activeTrackColor: const Color(0xFF7B68EE),
-            ),
-            const Divider(height: 24),
-            TextButton.icon(
-              icon: const Icon(Icons.info_outline),
-              label: const Text('View PITI Breakdown'),
-              onPressed: () {
-                Navigator.pop(context);
-                _showPitiBreakdown(context, provider);
-              },
-            ),
-            const SizedBox(height: 8),
-          ],
+              const SizedBox(height: 16),
+              SwitchListTile(
+                title: const Text('Interest Only Payment'),
+                subtitle: Text(
+                  liveProvider.isInterestOnly
+                      ? 'Calculating interest-only payment'
+                      : 'Standard P&I payment',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                value: liveProvider.isInterestOnly,
+                onChanged: (_) => liveProvider.toggleInterestOnly(),
+                activeTrackColor: const Color(0xFF7B68EE),
+              ),
+              const Divider(height: 24),
+              TextButton.icon(
+                icon: const Icon(Icons.info_outline),
+                label: const Text('View PITI Breakdown'),
+                onPressed: () {
+                  Navigator.pop(sheetContext);
+                  _showPitiBreakdown(context, liveProvider);
+                },
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
         ),
       ),
     );
@@ -734,7 +749,9 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
             const SizedBox(height: 16),
             _buildPitiRow(
               context,
-              'Principal & Interest',
+              provider.isInterestOnly
+                  ? 'Interest Only'
+                  : 'Principal & Interest',
               payment,
               isTotal: false,
             ),

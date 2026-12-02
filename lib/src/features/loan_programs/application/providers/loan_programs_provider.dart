@@ -43,10 +43,20 @@ class LoanProgramsProvider with ChangeNotifier {
 
       final customJson = _preferences.getString(_storageKey);
       if (customJson != null) {
-        final List<dynamic> decoded = jsonDecode(customJson);
-        _customPrograms = decoded
-            .map((e) => LoanProgram.fromJson(e as Map<String, dynamic>))
-            .toList();
+        final decoded = jsonDecode(customJson);
+        if (decoded is List) {
+          final parsed = <LoanProgram>[];
+          for (final item in decoded) {
+            if (item is Map<String, dynamic>) {
+              try {
+                parsed.add(LoanProgram.fromJson(item));
+              } catch (e) {
+                debugPrint('Skipping corrupt loan program entry: $e');
+              }
+            }
+          }
+          _customPrograms = parsed;
+        }
       }
 
       final selectedId = _preferences.getString(_selectedKey);
@@ -60,7 +70,9 @@ class LoanProgramsProvider with ChangeNotifier {
       }
     } catch (e) {
       debugPrint('Error loading loan programs: $e');
+      _selectedProgram ??= DefaultLoanPrograms.programs.first;
     } finally {
+      _selectedProgram ??= DefaultLoanPrograms.programs.first;
       _isLoading = false;
       notifyListeners();
     }

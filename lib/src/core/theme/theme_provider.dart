@@ -19,10 +19,14 @@ class ThemeProvider with ChangeNotifier {
   Future<void> load() async {
     final store = _preferenceStore;
     if (store == null) return;
-    await store.load();
-    final raw = store.getString(_themeModeKey);
-    _themeMode = raw == 'dark' ? ThemeMode.dark : ThemeMode.light;
-    notifyListeners();
+    try {
+      await store.load();
+      final raw = store.getString(_themeModeKey);
+      _themeMode = raw == 'dark' ? ThemeMode.dark : ThemeMode.light;
+      notifyListeners();
+    } catch (e) {
+      debugPrint('ThemeProvider.load failed: $e');
+    }
   }
 
   void toggleTheme() {
@@ -41,9 +45,13 @@ class ThemeProvider with ChangeNotifier {
   Future<void> _persist() async {
     final store = _preferenceStore;
     if (store == null) return;
-    await store.setString(
-      _themeModeKey,
-      _themeMode == ThemeMode.dark ? 'dark' : 'light',
-    );
+    try {
+      await store.setString(
+        _themeModeKey,
+        _themeMode == ThemeMode.dark ? 'dark' : 'light',
+      );
+    } catch (e) {
+      debugPrint('ThemeProvider._persist failed: $e');
+    }
   }
 }

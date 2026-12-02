@@ -1,6 +1,7 @@
 import 'package:loan_ranger/src/core/models/calculation_history.dart';
 import 'package:loan_ranger/src/core/models/loan_parameters_read_model.dart';
 import 'package:loan_ranger/src/core/utils/formatters.dart';
+import 'package:loan_ranger/src/features/calculator/application/states/loan_quote_state.dart';
 
 class QuoteShareData {
   const QuoteShareData({
@@ -51,7 +52,7 @@ class QuoteShareData {
           ? null
           : monthlyMortgageInsurance,
       monthlyHoa: monthlyHoa == 0 ? null : monthlyHoa,
-      cashToClose: provider.cashToClose,
+      cashToClose: provider.cashToClose > 0 ? provider.cashToClose : null,
       price: provider.price,
       downPayment: provider.downPayment,
     );
@@ -98,7 +99,7 @@ class QuoteShareData {
         ? CurrencyFormatter.formatPercent(interestRate, decimals: 3)
         : '';
     tokens['term_years'] = termYears != null
-        ? '${termYears!.toStringAsFixed(1)} years'
+        ? CurrencyFormatter.formatYears(termYears)
         : '';
 
     tokens['pi_payment'] = piPayment != null
@@ -129,16 +130,16 @@ class QuoteShareData {
         ? CurrencyFormatter.formatCurrency(price, showDecimals: false)
         : '';
     // Stored down payment is a percent when < 100 (see LoanQuoteState).
-    tokens['down_payment'] = downPayment == null
-        ? ''
-        : downPayment! >= 100
-        ? CurrencyFormatter.formatCurrency(downPayment, showDecimals: false)
-        : price != null
-        ? CurrencyFormatter.formatCurrency(
-            price! * downPayment! / 100,
-            showDecimals: false,
-          )
-        : '${CurrencyFormatter.formatNumber(downPayment, decimals: 2)}%';
+    final resolvedDp = LoanQuoteState.resolveDownPaymentDollars(
+      downPayment: downPayment,
+      price: price,
+      loanAmount: loanAmount,
+    );
+    tokens['down_payment'] = resolvedDp != null
+        ? CurrencyFormatter.formatCurrency(resolvedDp, showDecimals: false)
+        : downPayment != null
+        ? CurrencyFormatter.formatPercent(downPayment, decimals: 2)
+        : '';
 
     // MLO identity tokens (populated from MloProfileProvider if provided)
     tokens['mlo_name'] = mloTokens?['mlo_name'] ?? '';

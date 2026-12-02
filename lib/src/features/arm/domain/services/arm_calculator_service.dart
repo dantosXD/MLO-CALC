@@ -11,6 +11,21 @@ class ArmCalculatorService {
   final LoanMath _loanMath;
 
   ArmScheduleResult calculateSchedule(ArmScenario scenario) {
+    if (scenario.loanAmount <= 0 ||
+        scenario.termYears <= 0 ||
+        scenario.initialRate < 0 ||
+        scenario.lifetimeCap < 0 ||
+        scenario.lifetimeFloor < 0 ||
+        scenario.periodicCap < 0 ||
+        scenario.initialFixedYears <= 0 ||
+        scenario.adjustmentFrequencyYears <= 0) {
+      return const ArmScheduleResult(
+        periods: [],
+        totalInterest: 0,
+        totalPaid: 0,
+      );
+    }
+
     final int totalMonths = max(1, (scenario.termYears * 12).round());
     final int fixedMonths = max(1, (scenario.initialFixedYears * 12).round());
     final int adjustmentMonths = max(
@@ -45,8 +60,10 @@ class ArmCalculatorService {
 
       double periodInterest = 0;
       double periodPrincipal = 0;
+      int actualMonths = 0;
 
       for (int i = 0; i < periodLength; i++) {
+        actualMonths++;
         final double monthlyRate = currentRate / 100 / 12;
         final double interestPaid = DecimalUtils.roundToCents(
           balance * monthlyRate,
@@ -77,10 +94,11 @@ class ArmCalculatorService {
         }
       }
 
+      final int safeMonths = max<int>(1, actualMonths);
       periods.add(
         ArmPeriodSummary(
           startMonth: startMonth,
-          endMonth: startMonth + periodLength - 1,
+          endMonth: startMonth + safeMonths - 1,
           rate: DecimalUtils.roundToDecimal(currentRate, 3),
           monthlyPayment: monthlyPayment,
           principalPaid: DecimalUtils.roundToCents(periodPrincipal),
@@ -95,7 +113,7 @@ class ArmCalculatorService {
         break;
       }
 
-      startMonth += periodLength;
+      startMonth += safeMonths;
       firstPeriod = false;
       currentRate = _nextRate(
         currentRate,

@@ -10,7 +10,7 @@ Scope: Calculator screen (classic + modern layouts) and its dialogs/sheets, plus
 
 - Top-level tab `FeatureCatalog.calculatorId`, pinned first in `primaryFeatures`, opened via bottom nav / nav rail in `lib/main.dart` (`lib/src/core/navigation/feature_catalog.dart:61-71`).
 - Widget tree: `CalculatorScreen` (`lib/src/features/calculator/presentation/screens/calculator_screen.dart:16-21`) chooses between **Classic** layout (inline in this file) and **Modern** layout (`ModernCalculator`, `lib/src/features/calculator/presentation/widgets/modern_calculator.dart:12`) based on `LayoutPreferenceProvider.isModern` (`calculator_screen.dart:158-161`).
-- App bar actions available from this tab (`lib/main.dart:286-361`): Share quote, Voice/Text input (opens `NlpDialog`), overflow menu → Settings, "How to Use" (`InfoDialog.show`), Workspace, Loan Programs, Rent vs Buy.
+- App bar actions available from this tab (`lib/main.dart:298-407`): Share quote, Voice/Text input (opens `NlpBottomSheet.show(context)`), overflow menu → Settings, "How to Use" (`InfoDialog.show`), Workspace Dashboard, Loan Programs, Rent vs Buy.
 
 ### 1.2 Inputs
 
@@ -22,12 +22,12 @@ All numeric entry happens through the on-screen calculator keypad (no free-text 
 | L/A (Loan Amount) | `setLoanAmount` | double, USD | `validateLoanAmount`: required, >0, min $1,000, max $100,000,000 (`financial_validators.dart:47-65`, `constants.dart:41-42`) |
 | Term | `setTermYears` | double, years | `validateTermYears`: required, >0, min 1yr, max 40yr (`financial_validators.dart:68-86`, `constants.dart:45-46`) |
 | Pmt / I/O (Payment) | `setPayment` | double, USD/month | `validatePayment`: required, >0, max $1,000,000/month (`financial_validators.dart:89-102`, `constants.dart:49`) |
-| DnPmt (Down Payment) | `setDownPayment` | double — **dual-purpose**: <100 = percent, ≥100 = flat $ | `validateDownPayment`: ≥0; if 100 < value < 10,000 → rejected outright as "cannot exceed 100%"; if ≥10,000, must be < price (`financial_validators.dart:124-153`) |
+| DnPmt (Down Payment) | `setDownPayment` | double — **dual-purpose**: <100 = percent, ≥100 = flat $ | `validateDownPayment`: ≥0; <100 treated as percent (0–100 valid); ≥100 treated as flat dollars and must be < price (`financial_validators.dart:124-153`) |
 | Int (Interest Rate) | `setInterestRate` | double, % APR | `validateInterestRate`: required, >0, min 0.1%, max 30% (`financial_validators.dart:26-44`, `constants.dart:37-38`) |
-| Tax (annual property tax) | `setPropertyTax` | double, USD/year | `validatePropertyTax`: optional, ≥0, max $1M/yr (`financial_validators.dart:156-167`) — **not actually wired**: `LoanQuoteController.setPropertyTax` skips validation entirely (`loan_quote_controller.dart:326-331`) |
-| Ins (annual home insurance) | `setHomeInsurance` | double, USD/year | Same gap: `setHomeInsurance` has no validation call (`loan_quote_controller.dart:333-338`) |
-| HOA/Expenses (monthly) | `setMonthlyExpenses` | double, USD/month | Same gap: `setMonthlyExpenses` unvalidated (`loan_quote_controller.dart:347-352`) |
-| Mortgage Insurance (PMI, monthly, set only via NLP/qualification path) | `setMortgageInsurance` | double, USD | Unvalidated (`loan_quote_controller.dart:340-345`) |
+| Tax (annual property tax) | `setPropertyTax` | double, USD/year | `validatePropertyTax` wired in `LoanQuoteController.setPropertyTax` (`loan_quote_controller.dart:329-342`): optional, ≥0, max $1M/yr |
+| Ins (annual home insurance) | `setHomeInsurance` | double, USD/year | `validateInsurance` wired in `LoanQuoteController.setHomeInsurance` (`loan_quote_controller.dart:344-357`) |
+| HOA/Expenses (monthly) | `setMonthlyExpenses` | double, USD/month | `validateMonthlyExpenses` wired in `LoanQuoteController.setMonthlyExpenses` (`loan_quote_controller.dart:380-396`) |
+| Mortgage Insurance (PMI, monthly/yr stored annual) | `setMortgageInsurance` | double, USD/year | `validateInsurance` wired in `LoanQuoteController.setMortgageInsurance` (`loan_quote_controller.dart:359-378`); settable via NLP/API |
 | Interest-Only toggle | `toggleInterestOnly` | bool | none |
 | Display mode (swipe up/down on display) | `cycleDisplayMode` | enum: standardPI / interestOnly / piti | Gated by data availability (`loan_quote_state.dart` / `loan_quote_controller.dart:384-415`) |
 
@@ -46,24 +46,24 @@ Classic layout (`calculator_screen.dart:218-596`):
 - Desktop-only `KeyboardListener`: digits, decimal, +/-/×/÷, Enter/`=`, Escape (clear all), Backspace/Delete (`calculator_screen.dart:80-153`).
 
 Modern layout (`modern_calculator.dart`) mirrors the same semantics with a card-style display:
-- Swipe up/down on the display card cycles `displayMode` (`modern_calculator.dart:248-260`).
-- `_StatChip`s (L/A, Rate, Term, Pmt) tap = assign-or-solve, double-tap = clear, long-press on Pmt = Payment Options sheet (`modern_calculator.dart:332-424`, `499-543`).
-- `_RowChip`s (Price, DnPmt, Tax, Ins, HOA) tap = assign from display (`modern_calculator.dart:634-691`).
-- Keypad AC/backspace/%/÷/digits/+-×/=, `00` composite key (`modern_calculator.dart:814-984`).
+- Swipe up/down on the display card cycles `displayMode` (`modern_calculator.dart:248-260`); mode badge tap cycles mode and long-press opens Payment Options (`302-306`).
+- `_StatChip`s (L/A, Rate, Term, Pmt): L/A and Term support tap-to-assign or solve-on-empty (`Rate` currently omits solve-on-empty — Round 3 bug), double-tap clears with UNDO SnackBar, long-press opens Copy/Edit options (`337-527`).
+- `_RowChip`s (Price, DnPmt, Tax, Ins, HOA) tap = assign from display, double-tap = clear with UNDO, long-press = Copy/Edit (`607-716, 780-990`).
+- Keypad AC/backspace/%/÷/digits/+-×/=, `00` composite key, plus desktop `KeyboardListener` including `%` (`76-153, 222-230, 814-984`).
 
 ### 1.4 Modals / sheets / dialogs
 
-- **Payment Options bottom sheet**: opened from long-press on Pmt/I/O button/chip; contains Interest-Only switch + "View PITI Breakdown" button (classic only) (`calculator_screen.dart:625-674`, `modern_calculator.dart:499-543`).
-- **PITI Breakdown bottom sheet** (classic only): read-only rows for P&I, Property Tax, Home Insurance, Mortgage Insurance (if >0), HOA (if >0), Total Monthly (`calculator_screen.dart:676-745`).
-- **InfoDialog** ("How to Use"): opened from app bar overflow menu; static help text + "Version 1.0.0" (`info_dialog.dart:1-69`).
-- **NlpDialog** ("Voice Assistant"): opened from app bar mic icon (`main.dart:310-317`); contains `VoiceWaveform` visualizer, free-text `TextField` (mic dictation or manual typing), 2 suggestion chips, status text, Cancel / Mic / Send actions (`nlp_dialog.dart:15-435`).
-- **ClosingCostsSheet**: NOT opened from the Calculator screen — its only call site is `Analysis` screen's `_openClosingCosts` (`lib/src/features/analysis/presentation/screens/analysis_screen.dart:396-403`). Included here per task scope since it operates on `CalculatorProvider.closingCosts`. `DraggableScrollableSheet` with 16 currency `TextField`s (Origination, Points, Processing, Underwriting, Appraisal, Credit Report, Flood Cert, Lender/Owner Title Insurance, Settlement, Recording, Transfer Taxes, Prepaid Interest/Insurance/Taxes, Other Fees), debounced 400ms auto-save (`closing_costs_sheet.dart:299-320`), "Estimate" button (`estimateClosingCosts`), footer showing Total Closing Costs and Estimated Cash to Close (`closing_costs_sheet.dart:246-278`).
+- **Payment Options bottom sheet**: opened from long-press on Pmt/I/O button/chip (or mode badge in Modern); contains Interest-Only switch + "View PITI Breakdown" button (classic only before Round 3 fixes) (`calculator_screen.dart:625-674`, `modern_calculator.dart:560-604`).
+- **PITI Breakdown bottom sheet** (classic only pre-fix): read-only rows for P&I, Property Tax, Home Insurance, Mortgage Insurance (if >0), HOA (if >0), Total Monthly (`calculator_screen.dart:676-745`).
+- **InfoDialog** ("How to Use"): opened from app bar overflow menu; static help text + version label (`info_dialog.dart:1-69`).
+- **NlpBottomSheet** ("AI / Voice Assistant"): opened from app bar mic icon (`main.dart:322-324`, `nlp_bottom_sheet.dart:18-694`); auto-starts `SpeechToText`, shows Gemini AI / Instant Mode badge, free-text `TextField`, 3 "Try asking:" chips, 3 multi-turn refinement chips, `_ExtractedPreviewCard` with parameter chips + explicit **"Apply to Calculator"** button. (`nlp_dialog.dart` is unused dead code.)
+- **ClosingCostsSheet**: opened from `Analysis` screen's `_openClosingCosts` (`analysis_screen.dart:412-419`). `DraggableScrollableSheet` with 16 currency `TextField`s, debounced 400ms auto-save, "Estimate" button, footer showing Total Closing Costs and Estimated Cash to Close (`closing_costs_sheet.dart:16-356`).
 
 ### 1.5 States
 
-- **Empty**: all fields null; display shows `0`; L/A, Rate, Term, Pmt chips render `--` (`animated_display.dart:184-213`, `modern_calculator.dart:382-409`).
-- **Loading**: none intrinsic to calculator arithmetic (synchronous); NLP dialog has an explicit processing state (`_isProcessing`, spinner in Send button, `nlp_dialog.dart:421-427`) and a "queued while offline" state (`nlp_dialog.dart:233-251`).
-- **Error**: `inputError` from either `LoanQuoteController` or `CalculatorProvider` renders in place of the mode label with red-tinted badge/background (`animated_display.dart` badge logic via `isError`; `modern_calculator.dart:242-326`). NLP dialog shows red status text prefixed "Error: ..." (`nlp_dialog.dart:378-388`) and never surfaces raw exception text (`_friendlyError`, `nlp_dialog.dart:48-69`).
+- **Empty**: all fields null; display shows `0`; L/A, Rate, Term, Pmt chips render `--` (`animated_display.dart:184-213`, `modern_calculator.dart:337-477`).
+- **Loading**: none intrinsic to calculator arithmetic; `NlpBottomSheet` has `_isProcessing` loading indicator during Gemini/local extraction (`nlp_bottom_sheet.dart`).
+- **Error**: `inputError` from `LoanQuoteController` / `CalculatorProvider` colors the main numeric text `colorScheme.error` in `AnimatedDisplay` (`animated_display.dart:133`) and shows a red-tinted error badge in `ModernCalculator` (`modern_calculator.dart:311-330`). `NlpBottomSheet` displays inline error banner on empty/failed extraction.
 - **Populated**: L/A, Rate, Term, Pmt chips show formatted values; PITI row appears only if any of tax/insurance/PMI/HOA set (`animated_display.dart:217-268`).
 
 ### 1.6 Computation rules
@@ -137,7 +137,7 @@ None on this screen.
 - **Empty** (no schedule generated yet): scrollable column showing the summary card, then a centered "No amortization schedule generated / Enter loan details and press 'Generate'" placeholder with a table icon (`amortization_screen.dart:40-77`).
 - **Loading**: `Generate` button shows spinner + "Generating..." text; schedule computation runs off the UI thread via `compute()` (`amortization_service.dart:37`, `AmortizationController.generateSchedule`, `amortization_controller.dart:29-64`).
 - **Error**: no explicit error UI. If `buildSchedule` returns an empty list (e.g., computed payment ≤ 0), the screen just stays in the "no schedule" empty state — no distinct error message is shown to the user for a resolvable-but-empty computation vs. never having pressed Generate (`amortization_service.dart:26-28`).
-- **Populated**: `NestedScrollView` with summary card + `AmortizationChart` (line chart, Principal vs Interest) as scrollable header, and a `ListView.builder` monthly table (Month/Payment/Principal/Interest/Balance, zebra striping, final $0 balance highlighted in primary color) as the body (`amortization_screen.dart:81-258`).
+- **Populated**: `NestedScrollView` with summary card + `_PayoffMilestonesCard` (extra monthly principal `TextField`, `+$50`/`+$100`/`+$250` chips, Time/Interest Saved, `"✨ AI Prepayment Strategy"` button, `amortization_screen.dart:434-720`) + `AmortizationChart` (line chart, Principal vs Interest, Y-axis formatted via `formatAxisThousands`, `amortization_chart.dart:134, 248-250`) as scrollable header, and a `ListView.builder` monthly table as the body (`amortization_screen.dart:90-275`).
 
 ### 2.6 Computation rules
 

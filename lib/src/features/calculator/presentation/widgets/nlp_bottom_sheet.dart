@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:loan_ranger/src/core/utils/constants.dart';
 import 'package:loan_ranger/src/core/utils/formatters.dart';
 import 'package:loan_ranger/src/features/calculator/application/providers/calculator_provider.dart';
+import 'package:loan_ranger/src/features/calculator/application/states/loan_quote_state.dart';
 import 'package:loan_ranger/src/features/calculator/presentation/widgets/voice_waveform.dart';
 import 'package:loan_ranger/src/features/nlp/application/providers/nlp_settings_provider.dart';
 import 'package:loan_ranger/src/features/nlp/domain/services/nlp_calculator_service.dart';
@@ -232,6 +233,7 @@ class _NlpBottomSheetState extends State<NlpBottomSheet> {
 
     unawaited(HapticFeedback.mediumImpact());
     final message = await calculator.applyNlpRequest(req);
+    final error = calculator.inputError;
 
     if (!mounted) return;
     nav.pop();
@@ -240,11 +242,18 @@ class _NlpBottomSheetState extends State<NlpBottomSheet> {
       SnackBar(
         content: Row(
           children: [
-            const Icon(Icons.check_circle, color: Colors.white, size: 20),
+            Icon(
+              error != null ? Icons.error_outline : Icons.check_circle,
+              color: Colors.white,
+              size: 20,
+            ),
             const SizedBox(width: 8),
-            Expanded(child: Text(message)),
+            Expanded(child: Text(error ?? message)),
           ],
         ),
+        backgroundColor: error != null
+            ? Theme.of(context).colorScheme.error
+            : null,
         behavior: SnackBarBehavior.floating,
         duration: const Duration(seconds: 3),
       ),
@@ -606,7 +615,15 @@ class _ExtractedPreviewCard extends StatelessWidget {
       addChip('Price', CurrencyFormatter.formatCurrency(request.price));
     }
     if (request.downPayment != null) {
-      addChip('Down', CurrencyFormatter.formatCurrency(request.downPayment));
+      addChip(
+        'Down',
+        LoanQuoteState.formatDownPaymentDisplay(
+          downPayment: request.downPayment,
+          price: request.price,
+          loanAmount: request.loanAmount,
+          showDecimals: false,
+        ),
+      );
     }
     if (request.interestRate != null) {
       addChip('Rate', CurrencyFormatter.formatPercent(request.interestRate));
@@ -616,6 +633,30 @@ class _ExtractedPreviewCard extends StatelessWidget {
     }
     if (request.payment != null) {
       addChip('Payment', CurrencyFormatter.formatCurrency(request.payment));
+    }
+    if (request.propertyTax != null) {
+      addChip(
+        'Tax/yr',
+        CurrencyFormatter.formatCurrency(
+          request.propertyTax,
+          showDecimals: false,
+        ),
+      );
+    }
+    if (request.homeInsurance != null) {
+      addChip(
+        'Ins/yr',
+        CurrencyFormatter.formatCurrency(
+          request.homeInsurance,
+          showDecimals: false,
+        ),
+      );
+    }
+    if (request.monthlyExpenses != null) {
+      addChip(
+        'HOA/mo',
+        CurrencyFormatter.formatCurrency(request.monthlyExpenses),
+      );
     }
     if (request.annualIncome != null) {
       addChip('Income', CurrencyFormatter.formatCurrency(request.annualIncome));
@@ -664,7 +705,9 @@ class _ExtractedPreviewCard extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             request.explanation,
-            style: theme.textTheme.bodySmall?.copyWith(color: Colors.black87),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurface,
+            ),
           ),
           if (chips.isNotEmpty) ...[
             const SizedBox(height: 10),
