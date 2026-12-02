@@ -3,19 +3,13 @@
     "short_name": "MLO-Calc",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#263238",
-    "theme_color": "#607D8B",
+    "background_color": "#081324",
+    "theme_color": "#0891B2",
     "description": "Professional mortgage and real estate financial calculator for loan calculations, amortization schedules, and borrower qualifications.",
     "orientation": "any",
     "prefer_related_applications": false,
     "categories": ["finance", "productivity"],
     "icons": [
-        {
-            "src": "icons/mlo_calc_icon.svg",
-            "sizes": "512x512",
-            "type": "image/svg+xml",
-            "purpose": "any maskable"
-        },
         {
             "src": "icons/Icon-192.png",
             "sizes": "192x192",

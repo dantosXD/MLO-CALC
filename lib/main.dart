@@ -235,7 +235,30 @@ class _MainNavigatorState extends State<MainNavigator> {
 
         return Scaffold(
           appBar: AppBar(
-            title: const Text('MLO-Calc'),
+            title: bootstrapLayout
+                ? const Text('MLO-Calc')
+                : Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(7),
+                        child: Image.asset(
+                          'assets/images/app_logo.png',
+                          width: 28,
+                          height: 28,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      const Flexible(
+                        child: Text(
+                          'MLO-Calc',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
             centerTitle: false,
             actions: appBarActions,
           ),
