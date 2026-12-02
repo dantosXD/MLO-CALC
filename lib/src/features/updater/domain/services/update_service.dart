@@ -168,14 +168,25 @@ class UpdateService {
     final apkDir = Directory('${tmpDir.path}/apk_downloads');
     await apkDir.create(recursive: true);
     final file = File('${apkDir.path}/update.apk');
+    if (await file.exists()) {
+      await file.delete();
+    }
     final sink = file.openWrite();
 
-    await for (final chunk in response.stream) {
-      sink.add(chunk);
-      received += chunk.length;
-      if (total > 0) onProgress(received / total);
+    try {
+      await for (final chunk in response.stream) {
+        sink.add(chunk);
+        received += chunk.length;
+        if (total > 0) onProgress(received / total);
+      }
+      await sink.flush();
+    } finally {
+      await sink.close();
     }
-    await sink.close();
+
+    if (!await file.exists() || await file.length() == 0) {
+      throw Exception('Downloaded APK file is empty.');
+    }
 
     if (Platform.isAndroid) {
       try {

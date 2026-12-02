@@ -27,11 +27,27 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        create("release") {
+            val envPath = System.getenv("MLO_KEYSTORE_PATH")
+            if (!envPath.isNullOrBlank()) {
+                storeFile = file(envPath)
+                storePassword = System.getenv("MLO_KEYSTORE_PASSWORD") ?: "android"
+                keyAlias = System.getenv("MLO_KEY_ALIAS") ?: "androiddebugkey"
+                keyPassword = System.getenv("MLO_KEY_PASSWORD") ?: "android"
+            } else {
+                val dbg = signingConfigs.getByName("debug")
+                storeFile = dbg.storeFile
+                storePassword = dbg.storePassword
+                keyAlias = dbg.keyAlias
+                keyPassword = dbg.keyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // Signing with the debug keys for now.
-            // For production, replace with your own signing config.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("release")
 
             // Disable minification for better compatibility
             isMinifyEnabled = false

@@ -1,5 +1,6 @@
 package com.loanranger.calculator
 
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -55,8 +56,8 @@ class MainActivity : FlutterActivity() {
                         return@setMethodCallHandler
                     }
                     val file = File(filePath)
-                    if (!file.exists()) {
-                        result.error("FILE_NOT_FOUND", "APK file does not exist at $filePath", null)
+                    if (!file.exists() || file.length() <= 0L) {
+                        result.error("FILE_NOT_FOUND", "APK file does not exist or is empty at $filePath", null)
                         return@setMethodCallHandler
                     }
                     try {
@@ -67,6 +68,7 @@ class MainActivity : FlutterActivity() {
                         )
                         val intent = Intent(Intent.ACTION_VIEW).apply {
                             setDataAndType(uri, "application/vnd.android.package-archive")
+                            clipData = ClipData.newRawUri("", uri)
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
