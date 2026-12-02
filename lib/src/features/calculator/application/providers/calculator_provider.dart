@@ -20,6 +20,7 @@ import 'package:loan_ranger/src/features/calculator/domain/services/qualificatio
 import 'package:loan_ranger/src/features/loan_programs/domain/models/loan_program.dart';
 import 'package:loan_ranger/src/features/loan_programs/domain/services/program_cost_service.dart';
 import 'package:loan_ranger/src/features/nlp/domain/services/nlp_calculator_service.dart';
+import 'package:loan_ranger/src/features/share/domain/models/shared_calculator_link.dart';
 
 export 'package:loan_ranger/src/features/calculator/application/states/loan_quote_state.dart'
     show PaymentDisplayMode;
@@ -336,6 +337,8 @@ class CalculatorProvider
 
   void clearHomeInsurance() => setHomeInsurance(value: null);
 
+  void clearMortgageInsurance() => setMortgageInsurance(value: null);
+
   void clearMonthlyExpenses() => setMonthlyExpenses(value: null);
 
   void clearAll() {
@@ -373,6 +376,12 @@ class CalculatorProvider
     _qualificationController.restoreFromHistoryEntry(entry);
     _loanQuoteController.restoreFromHistoryEntry(entry);
     _amortizationController.clear(clearCache: false);
+  }
+
+  void applySharedSetup(MainCalculatorSetupData setup) {
+    _loanQuoteController.hydrateFromSharedSetup(setup);
+    _qualificationController.hydrateFromSharedSetup(setup);
+    _amortizationController.clear(clearCache: true);
   }
 
   void removeHistoryEntry(String id) => _historyController.remove(id);

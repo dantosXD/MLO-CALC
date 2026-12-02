@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:loan_ranger/src/core/utils/formatters.dart';
 import 'package:loan_ranger/src/features/calculator/application/providers/calculator_provider.dart';
+import 'package:loan_ranger/src/features/share/domain/models/shared_calculator_link.dart';
+import 'package:loan_ranger/src/features/share/presentation/widgets/share_calculator_link_action.dart';
 import 'package:provider/provider.dart';
 
 import '../../domain/models/income.dart';
 import '../../domain/services/income_calculator.dart';
 
 class IncomeScreen extends StatefulWidget {
-  const IncomeScreen({super.key});
+  const IncomeScreen({super.key, this.initialLinkData});
+
+  final Map<String, dynamic>? initialLinkData;
 
   @override
   State<IncomeScreen> createState() => _IncomeScreenState();
@@ -44,12 +48,41 @@ class _IncomeScreenState extends State<IncomeScreen> {
   @override
   void initState() {
     super.initState();
+    final link = widget.initialLinkData;
+    if (link != null && link.isNotEmpty) {
+      for (final entry in _c.entries) {
+        final raw = link[entry.key];
+        if (raw is String) {
+          entry.value.text = raw;
+        } else if (raw is num && raw.isFinite) {
+          entry.value.text = raw.toString();
+        }
+      }
+      final rawAgency = link['agency'];
+      if (rawAgency is String) {
+        for (final a in StudentLoanAgency.values) {
+          if (a.name == rawAgency) {
+            _agency = a;
+            break;
+          }
+        }
+      }
+      return;
+    }
+
     final d = Provider.of<CalculatorProvider?>(
       context,
       listen: false,
     )?.monthlyDebt;
     if (d != null && d.isFinite && d > 0) _c['other_debt']!.text = d.toString();
   }
+
+  Map<String, dynamic> _toLinkData() => <String, dynamic>{
+    for (final entry in _c.entries)
+      if (entry.value.text.trim().isNotEmpty)
+        entry.key: entry.value.text.trim(),
+    'agency': _agency.name,
+  };
 
   @override
   void dispose() {
@@ -143,7 +176,24 @@ class _IncomeScreenState extends State<IncomeScreen> {
     final provider = Provider.of<CalculatorProvider?>(context, listen: false);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Income')),
+      appBar: AppBar(
+        title: const Text('Income'),
+        actions: [
+          ShareCalculatorLinkIconButton(
+            onPressed: () => copyAndShareCalculatorLink(
+              context,
+              payload: SharedCalculatorPayload(
+                kind: SharedCalculatorKind.income,
+                data: _toLinkData(),
+              ),
+              summaryItems: [
+                if (income > 0) 'Income ${formatMoneyOrDash(income)}/mo',
+                if (debts > 0) 'Debts ${formatMoneyOrDash(debts)}/mo',
+              ],
+            ),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

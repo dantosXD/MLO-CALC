@@ -2,13 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:loan_ranger/src/core/models/calculation_history.dart';
 import 'package:loan_ranger/src/core/utils/formatters.dart';
 import 'package:loan_ranger/src/features/calculator/application/providers/calculator_provider.dart';
+import 'package:loan_ranger/src/features/share/domain/models/shared_calculator_link.dart';
+import 'package:loan_ranger/src/features/share/presentation/widgets/share_calculator_link_action.dart';
 import 'package:provider/provider.dart';
 
 import '../../domain/models/refinance.dart';
 import '../../domain/services/refinance_analyzer.dart';
 
 class RefinanceScreen extends StatefulWidget {
-  const RefinanceScreen({super.key});
+  const RefinanceScreen({super.key, this.initialLinkData});
+
+  final Map<String, dynamic>? initialLinkData;
 
   @override
   State<RefinanceScreen> createState() => _RefinanceScreenState();
@@ -34,6 +38,28 @@ class _RefinanceScreenState extends State<RefinanceScreen> {
   @override
   void initState() {
     super.initState();
+    final link = widget.initialLinkData;
+    if (link != null && link.isNotEmpty) {
+      for (final entry in _c.entries) {
+        final raw = link[entry.key];
+        if (raw is String) {
+          entry.value.text = raw;
+        } else if (raw is num && raw.isFinite) {
+          entry.value.text = raw.toString();
+        }
+      }
+      final rawProg = link['program'];
+      if (rawProg is String) {
+        for (final p in RefiProgram.values) {
+          if (p.name == rawProg) {
+            _program = p;
+            break;
+          }
+        }
+      }
+      return;
+    }
+
     final p = Provider.of<CalculatorProvider?>(context, listen: false);
     String fmt(double? v) =>
         (v == null || !v.isFinite || v <= 0) ? '' : v.toString();
@@ -41,6 +67,13 @@ class _RefinanceScreenState extends State<RefinanceScreen> {
     _c['rate']!.text = fmt(p?.interestRate);
     _c['years']!.text = fmt(p?.termYears);
   }
+
+  Map<String, dynamic> _toLinkData() => <String, dynamic>{
+    for (final entry in _c.entries)
+      if (entry.value.text.trim().isNotEmpty)
+        entry.key: entry.value.text.trim(),
+    'program': _program.name,
+  };
 
   @override
   void dispose() {
@@ -130,7 +163,25 @@ class _RefinanceScreenState extends State<RefinanceScreen> {
     final provider = Provider.of<CalculatorProvider?>(context, listen: false);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Refinance')),
+      appBar: AppBar(
+        title: const Text('Refinance'),
+        actions: [
+          ShareCalculatorLinkIconButton(
+            onPressed: () => copyAndShareCalculatorLink(
+              context,
+              payload: SharedCalculatorPayload(
+                kind: SharedCalculatorKind.refinance,
+                data: _toLinkData(),
+              ),
+              summaryItems: [
+                _program.label,
+                if (balance != null) 'Bal ${formatMoneyOrDash(balance)}',
+                if (newRate != null) 'New ${newRate.toStringAsFixed(3)}%',
+              ],
+            ),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

@@ -17,6 +17,7 @@ class QuoteShareData {
     required this.cashToClose,
     required this.price,
     required this.downPayment,
+    this.calculatorLink,
   });
 
   final double? loanAmount;
@@ -31,10 +32,12 @@ class QuoteShareData {
   final double? cashToClose;
   final double? price;
   final double? downPayment;
+  final String? calculatorLink;
 
   static QuoteShareData fromCalculatorProvider(
-    LoanParametersReadModel provider,
-  ) {
+    LoanParametersReadModel provider, {
+    String? calculatorLink,
+  }) {
     final monthlyTax = (provider.propertyTax ?? 0) / 12;
     final monthlyInsurance = (provider.homeInsurance ?? 0) / 12;
     final monthlyMortgageInsurance = (provider.mortgageInsurance ?? 0) / 12;
@@ -55,10 +58,14 @@ class QuoteShareData {
       cashToClose: provider.cashToClose > 0 ? provider.cashToClose : null,
       price: provider.price,
       downPayment: provider.downPayment,
+      calculatorLink: calculatorLink,
     );
   }
 
-  static QuoteShareData fromCalculationEntry(CalculationEntry entry) {
+  static QuoteShareData fromCalculationEntry(
+    CalculationEntry entry, {
+    String? calculatorLink,
+  }) {
     final monthlyTax = ((entry.propertyTax ?? 0) / 12);
     final monthlyInsurance = ((entry.homeInsurance ?? 0) / 12);
     final monthlyMortgageInsurance = ((entry.mortgageInsurance ?? 0) / 12);
@@ -79,6 +86,7 @@ class QuoteShareData {
       cashToClose: null,
       price: entry.price,
       downPayment: entry.downPayment,
+      calculatorLink: calculatorLink,
     );
   }
 
@@ -151,6 +159,7 @@ class QuoteShareData {
     tokens['disclaimer'] =
         mloTokens?['disclaimer'] ??
         'Estimates only. Not a loan offer. Taxes/insurance/MI may vary.';
+    tokens['calculator_link'] = calculatorLink ?? '';
 
     return tokens;
   }

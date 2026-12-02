@@ -3,6 +3,7 @@ import 'package:loan_ranger/src/features/amortization/presentation/screens/amort
 import 'package:loan_ranger/src/features/analysis/presentation/screens/analysis_screen.dart';
 import 'package:loan_ranger/src/features/buydown/presentation/screens/buydown_screen.dart';
 import 'package:loan_ranger/src/features/calculator/presentation/screens/calculator_screen.dart';
+import 'package:loan_ranger/src/features/help/presentation/screens/help_screen.dart';
 import 'package:loan_ranger/src/features/history/presentation/screens/history_screen.dart';
 import 'package:loan_ranger/src/features/income/presentation/screens/income_screen.dart';
 import 'package:loan_ranger/src/features/loan_programs/presentation/screens/loan_programs_screen.dart';
@@ -67,6 +68,7 @@ class FeatureCatalog {
   static const String incomeId = 'income';
   static const String optionsId = 'options';
   static const String aiStudioId = 'ai_studio';
+  static const String helpId = 'help';
 
   static final List<FeatureCatalogEntry>
   primaryFeatures = <FeatureCatalogEntry>[
@@ -213,6 +215,16 @@ class FeatureCatalog {
       selectedIcon: const Icon(Icons.auto_awesome),
       builder: (_) => const AiStudioScreen(),
       pinned: true,
+    ),
+    FeatureCatalogEntry(
+      id: helpId,
+      title: 'How-To & FAQs',
+      analyticsName: 'Help',
+      category: 'Reference',
+      description: 'Step-by-step guides, FAQs, shortcuts, and voice examples.',
+      icon: const Icon(Icons.help_outline),
+      selectedIcon: const Icon(Icons.help),
+      builder: (_) => const HelpScreen(),
     ),
   ];
 

@@ -111,12 +111,15 @@ Future<void> configureDependencies() async {
 
   // Core mathematical engine (stateless, can be const)
   const loanMath = LoanMath();
+  final preferenceStore = PreferenceStore();
 
   serviceLocator
     // === Core Services ===
     ..registerSingleton<LoanMath>(loanMath)
-    ..registerSingleton<PreferenceStore>(PreferenceStore())
-    ..registerSingleton<SecureStore>(FlutterSecureStoreBackend())
+    ..registerSingleton<PreferenceStore>(preferenceStore)
+    ..registerSingleton<SecureStore>(
+      FlutterSecureStoreBackend(fallbackStore: preferenceStore),
+    )
     ..registerSingleton<ConnectivityService>(ConnectivityService())
     ..registerLazySingleton<AnalyticsService>(
       () =>

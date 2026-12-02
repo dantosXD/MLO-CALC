@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:loan_ranger/src/core/theme/theme_provider.dart';
 import 'package:loan_ranger/src/features/calculator/application/providers/calculator_provider.dart';
 import 'package:loan_ranger/src/features/calculator/application/providers/layout_preference_provider.dart';
+import 'package:loan_ranger/src/features/help/presentation/screens/help_screen.dart';
 import 'package:loan_ranger/src/features/nlp/application/providers/ai_skills_provider.dart';
 import 'package:loan_ranger/src/features/nlp/application/providers/nlp_settings_provider.dart';
 import 'package:loan_ranger/src/features/nlp/domain/models/ai_model_config.dart';
@@ -33,6 +34,8 @@ class SettingsScreen extends StatelessWidget {
           const _CalculatorLayoutSection(),
           const Divider(height: 32),
           const _AiVoiceSection(),
+          const Divider(height: 32),
+          const _HelpSupportSection(),
           const Divider(height: 32),
           const _UpdateSection(),
           if (kDebugMode) ...[const Divider(height: 32), const _DevSection()],
@@ -1506,6 +1509,51 @@ class _DevSectionState extends State<_DevSection> {
   }
 }
 
+// ─── Help & Support ────────────────────────────────────────────────────────
+
+class _HelpSupportSection extends StatelessWidget {
+  const _HelpSupportSection();
+
+  void _openHelp(BuildContext context, int tabIndex) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => HelpScreen(initialTabIndex: tabIndex),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _SectionHeader(
+          'Help & Reference',
+          subtitle: 'Step-by-step feature guides, FAQs, and shortcuts',
+        ),
+        ListTile(
+          leading: const Icon(Icons.menu_book_outlined),
+          title: const Text('Feature How-To Guides'),
+          subtitle: const Text(
+            'Calculator, PITI/PMI units, AI Studio, Options, Refi, and more',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => _openHelp(context, 0),
+        ),
+        ListTile(
+          leading: const Icon(Icons.quiz_outlined),
+          title: const Text('Frequently Asked Questions'),
+          subtitle: const Text(
+            'Answers on formulas, unit toggles, API keys, and Web storage privacy',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => _openHelp(context, 1),
+        ),
+      ],
+    );
+  }
+}
+
 // ─── App Updates ───────────────────────────────────────────────────────────
 
 class _UpdateSection extends StatelessWidget {
@@ -1513,6 +1561,25 @@ class _UpdateSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (kIsWeb) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _SectionHeader('App & Data Storage'),
+          ListTile(
+            leading: Icon(
+              Icons.devices_outlined,
+              color: Theme.of(context).colorScheme.primary,
+            ),
+            title: const Text('Web Edition (Local Device Storage)'),
+            subtitle: const Text(
+              'Your settings, calculator state, AI skills, and exported PDFs/images are stored strictly on this device — never on the web server.',
+            ),
+          ),
+        ],
+      );
+    }
+
     return Consumer<UpdateNotifier>(
       builder: (context, notifier, _) {
         final isChecking = notifier.state == UpdateState.checking;

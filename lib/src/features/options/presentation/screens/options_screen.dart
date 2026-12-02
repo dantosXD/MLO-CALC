@@ -14,6 +14,8 @@ import 'package:loan_ranger/src/features/options/presentation/widgets/option_car
 import 'package:loan_ranger/src/features/reporting/domain/services/brand_header.dart';
 import 'package:loan_ranger/src/features/reporting/domain/services/options_report_service.dart';
 import 'package:loan_ranger/src/features/settings/domain/providers/mlo_profile_provider.dart';
+import 'package:loan_ranger/src/features/share/domain/models/shared_calculator_link.dart';
+import 'package:loan_ranger/src/features/share/presentation/widgets/share_calculator_link_action.dart';
 import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 
@@ -38,9 +40,10 @@ const _memberKeys = [
 ];
 
 class OptionsScreen extends StatefulWidget {
-  const OptionsScreen({super.key, this.rateStore});
+  const OptionsScreen({super.key, this.rateStore, this.initialLinkData});
 
   final RateSheetStore? rateStore;
+  final Map<String, dynamic>? initialLinkData;
 
   @override
   State<OptionsScreen> createState() => _OptionsScreenState();
@@ -63,11 +66,43 @@ class _OptionsScreenState extends State<OptionsScreen> {
   @override
   void initState() {
     super.initState();
+    final link = widget.initialLinkData;
+    if (link != null && link.isNotEmpty) {
+      for (final entry in _c.entries) {
+        final raw = link[entry.key];
+        if (raw is String) {
+          entry.value.text = raw;
+        } else if (raw is num && raw.isFinite) {
+          entry.value.text = raw.toString();
+        }
+      }
+      _veteran = link['vet'] == true;
+      _vaSubsequent = link['vaSub'] == true;
+      _vaExempt = link['vaEx'] == true;
+      _rural = link['rural'] == true;
+      final rawSel = link['sel'];
+      if (rawSel is List) {
+        _selected.addAll(rawSel.whereType<String>());
+      }
+      return;
+    }
+
     final saved = _store?.load().ratesByProgramId ?? const {};
     for (final id in _rateIds.keys) {
       if (saved[id] != null) _c[id]!.text = saved[id].toString();
     }
   }
+
+  Map<String, dynamic> _toLinkData() => <String, dynamic>{
+    for (final entry in _c.entries)
+      if (entry.value.text.trim().isNotEmpty)
+        entry.key: entry.value.text.trim(),
+    if (_veteran) 'vet': true,
+    if (_vaSubsequent) 'vaSub': true,
+    if (_vaExempt) 'vaEx': true,
+    if (_rural) 'rural': true,
+    if (_selected.isNotEmpty) 'sel': _selected.toList(),
+  };
 
   @override
   void dispose() {
@@ -203,7 +238,25 @@ class _OptionsScreenState extends State<OptionsScreen> {
     _selected.retainAll(options.map((o) => o.id));
     final chosen = options.where((o) => _selected.contains(o.id)).toList();
     return Scaffold(
-      appBar: AppBar(title: const Text('Options Builder')),
+      appBar: AppBar(
+        title: const Text('Options Builder'),
+        actions: [
+          ShareCalculatorLinkIconButton(
+            onPressed: () => copyAndShareCalculatorLink(
+              context,
+              payload: SharedCalculatorPayload(
+                kind: SharedCalculatorKind.options,
+                data: _toLinkData(),
+              ),
+              summaryItems: [
+                if (member.price > 0)
+                  'Price \$${member.price.toStringAsFixed(0)}',
+                if (chosen.isNotEmpty) '${chosen.length} selected',
+              ],
+            ),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

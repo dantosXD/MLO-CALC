@@ -11,6 +11,7 @@ import 'package:loan_ranger/src/features/calculator/domain/models/calculator_sta
 import 'package:loan_ranger/src/features/calculator/domain/models/closing_costs.dart';
 import 'package:loan_ranger/src/features/calculator/domain/models/qualification_result.dart';
 import 'package:loan_ranger/src/features/calculator/domain/services/core_calculation_service.dart';
+import 'package:loan_ranger/src/features/share/domain/models/shared_calculator_link.dart';
 
 enum LoanQuoteField {
   loanAmount,
@@ -177,6 +178,59 @@ class LoanQuoteController with ChangeNotifier {
           : restoredMode,
       presentedValue: purchaseScenario?.results['presentedValue'],
     );
+    notifyListeners();
+  }
+
+  void hydrateFromSharedSetup(MainCalculatorSetupData setup) {
+    _manualVariables.clear();
+    _manualInputOrder.clear();
+
+    final effectiveMode =
+        setup.isInterestOnly &&
+            setup.displayMode == PaymentDisplayMode.standardPI
+        ? PaymentDisplayMode.interestOnly
+        : setup.displayMode;
+
+    var resolvedPayment = setup.payment;
+    if (resolvedPayment == null &&
+        setup.loanAmount != null &&
+        setup.interestRate != null &&
+        setup.termYears != null) {
+      final result = _coreCalculationService.calculatePayment(
+        loanAmount: setup.loanAmount!,
+        interestRate: setup.interestRate!,
+        termYears: setup.termYears!,
+        interestOnly: setup.isInterestOnly,
+      );
+      if (result case CalcSuccess(:final value)) {
+        resolvedPayment = value;
+      }
+    }
+
+    final nextState = LoanQuoteState(
+      loanAmount: setup.loanAmount,
+      interestRate: setup.interestRate,
+      termYears: setup.termYears,
+      payment: resolvedPayment,
+      price: setup.price,
+      downPayment: setup.downPayment,
+      propertyTax: setup.propertyTax,
+      homeInsurance: setup.homeInsurance,
+      mortgageInsurance: setup.mortgageInsurance,
+      monthlyExpenses: setup.monthlyExpenses,
+      closingCosts: setup.closingCosts,
+      isInterestOnly: setup.isInterestOnly,
+      displayMode: effectiveMode,
+    );
+
+    final presented =
+        setup.presentedValue ??
+        nextState.displayPayment ??
+        resolvedPayment ??
+        setup.loanAmount ??
+        setup.price;
+
+    _state = nextState.copyWith(presentedValue: presented);
     notifyListeners();
   }
 

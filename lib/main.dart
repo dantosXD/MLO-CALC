@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:loan_ranger/src/core/bootstrap/app_bootstrap_gate.dart';
 import 'package:loan_ranger/src/core/di/service_locator.dart';
@@ -8,6 +10,7 @@ import 'package:loan_ranger/src/core/persistence/secure_store.dart';
 import 'package:loan_ranger/src/core/services/analytics_service.dart';
 import 'package:loan_ranger/src/core/services/connectivity_service.dart';
 import 'package:loan_ranger/src/core/theme/theme_provider.dart';
+import 'package:loan_ranger/src/core/utils/formatters.dart';
 import 'package:loan_ranger/src/core/utils/unit_conversion.dart';
 import 'package:loan_ranger/src/features/calculator/application/controllers/amortization_controller.dart';
 import 'package:loan_ranger/src/features/calculator/application/controllers/history_controller.dart';
@@ -16,13 +19,14 @@ import 'package:loan_ranger/src/features/calculator/application/controllers/qual
 import 'package:loan_ranger/src/features/calculator/application/providers/calculator_display_provider.dart';
 import 'package:loan_ranger/src/features/calculator/application/providers/calculator_provider.dart';
 import 'package:loan_ranger/src/features/calculator/application/providers/layout_preference_provider.dart';
+import 'package:loan_ranger/src/features/calculator/domain/models/escrow_unit.dart';
 import 'package:loan_ranger/src/features/calculator/domain/services/amortization_service.dart';
 import 'package:loan_ranger/src/features/calculator/domain/services/core_calculation_service.dart';
 import 'package:loan_ranger/src/features/calculator/domain/services/persistence_service.dart';
 import 'package:loan_ranger/src/features/calculator/domain/services/qualification_service.dart';
-import 'package:loan_ranger/src/features/calculator/presentation/widgets/info_dialog.dart';
 import 'package:loan_ranger/src/features/calculator/presentation/widgets/nlp_bottom_sheet.dart';
 import 'package:loan_ranger/src/features/comparison/application/providers/comparison_provider.dart';
+import 'package:loan_ranger/src/features/help/presentation/screens/help_screen.dart';
 import 'package:loan_ranger/src/features/loan_programs/application/providers/loan_programs_provider.dart';
 import 'package:loan_ranger/src/features/nlp/application/providers/ai_skills_provider.dart';
 import 'package:loan_ranger/src/features/nlp/application/providers/nlp_settings_provider.dart';
@@ -32,7 +36,10 @@ import 'package:loan_ranger/src/features/qualification/application/providers/qua
 import 'package:loan_ranger/src/features/settings/domain/providers/mlo_profile_provider.dart';
 import 'package:loan_ranger/src/features/share/application/providers/share_templates_provider.dart';
 import 'package:loan_ranger/src/features/share/domain/models/quote_share_data.dart';
+import 'package:loan_ranger/src/features/share/domain/models/shared_calculator_link.dart';
+import 'package:loan_ranger/src/features/share/domain/services/calculator_link_codec.dart';
 import 'package:loan_ranger/src/features/share/presentation/dialogs/share_quote_dialog.dart';
+import 'package:loan_ranger/src/features/share/presentation/widgets/share_calculator_link_action.dart';
 import 'package:loan_ranger/src/features/updater/application/providers/update_notifier.dart';
 import 'package:loan_ranger/src/features/updater/domain/services/update_service.dart';
 import 'package:loan_ranger/src/features/updater/presentation/widgets/update_banner.dart';
@@ -163,6 +170,7 @@ class _MainNavigatorState extends State<MainNavigator> {
       FeatureCatalog.primaryFeatures;
   late final List<NavigationDestination> _destinations;
   AppRouter? _router;
+  bool _checkedSharedPayload = false;
 
   @override
   void initState() {
@@ -185,6 +193,29 @@ class _MainNavigatorState extends State<MainNavigator> {
         _selectedIndex = routerIndex;
       }
     }
+    if (_router != null && !_checkedSharedPayload) {
+      _checkedSharedPayload = true;
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _consumePendingSharedPayload(),
+      );
+    }
+  }
+
+  void _consumePendingSharedPayload() {
+    if (!mounted) return;
+    final payload = _router?.consumePendingSharedPayload();
+    if (payload == null) return;
+
+    if (!payload.kind.isPrimaryTab) {
+      unawaited(_router!.openSharedCalculator(payload));
+    }
+
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text('Loaded shared ${payload.kind.displayName} setup'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
   }
 
   void _onRouterChanged() {
@@ -224,9 +255,7 @@ class _MainNavigatorState extends State<MainNavigator> {
             ? const <Widget>[]
             : [
                 _AppBarActions(
-                  isCalculatorTab:
-                      _primaryFeatures[_selectedIndex].id ==
-                      FeatureCatalog.calculatorId,
+                  activeFeatureId: _primaryFeatures[_selectedIndex].id,
                   compact: compactAppBar,
                   onWorkspace: () => _openWorkspaceDashboard(context),
                   onFeatureById: (id) => _openFeatureById(context, id),
@@ -359,25 +388,97 @@ class _MainNavigatorState extends State<MainNavigator> {
 
 class _AppBarActions extends StatelessWidget {
   const _AppBarActions({
-    required this.isCalculatorTab,
+    required this.activeFeatureId,
     required this.compact,
     required this.onWorkspace,
     required this.onFeatureById,
   });
 
-  final bool isCalculatorTab;
+  final String activeFeatureId;
   final bool compact;
   final VoidCallback onWorkspace;
   final void Function(String id) onFeatureById;
 
+  Future<Uri> _encodeCurrentTabLink(
+    BuildContext context,
+    SharedCalculatorKind kind,
+  ) async {
+    final provider = context.read<CalculatorProvider>();
+    final layoutPref = Provider.of<LayoutPreferenceProvider?>(
+      context,
+      listen: false,
+    );
+    final router = Provider.of<AppRouter?>(context, listen: false);
+    final escrowUnits = await EscrowUnitPreferences.load();
+    return CalculatorLinkCodec.encodeMainCalculator(
+      kind: kind,
+      calculator: provider,
+      layout: layoutPref,
+      escrowUnits: escrowUnits,
+      balloonYears: kind == SharedCalculatorKind.analysis
+          ? router?.lastAnalysisBalloonYears
+          : null,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    void openShareQuote() {
+    final bool isCalculatorTab = activeFeatureId == FeatureCatalog.calculatorId;
+    final SharedCalculatorKind? shareableKind =
+        SharedCalculatorKind.fromFeatureId(activeFeatureId);
+
+    Future<void> openShareQuote() async {
       final provider = context.read<CalculatorProvider>();
-      ShareQuoteDialog.show(
+      final link = await _encodeCurrentTabLink(
         context,
-        data: QuoteShareData.fromCalculatorProvider(provider),
+        SharedCalculatorKind.calculator,
+      );
+      if (!context.mounted) return;
+      await ShareQuoteDialog.show(
+        context,
+        data: QuoteShareData.fromCalculatorProvider(
+          provider,
+          calculatorLink: link.toString(),
+        ),
         scenarioName: 'Quick Quote',
+      );
+    }
+
+    Future<void> copyCalculatorLink() async {
+      final kind = shareableKind;
+      if (kind == null) return;
+      final provider = context.read<CalculatorProvider>();
+      final layoutPref = Provider.of<LayoutPreferenceProvider?>(
+        context,
+        listen: false,
+      );
+      final router = Provider.of<AppRouter?>(context, listen: false);
+      final escrowUnits = await EscrowUnitPreferences.load();
+      if (!context.mounted) return;
+
+      final setup = MainCalculatorSetupData.fromProviders(
+        provider,
+        layout: layoutPref,
+        escrowUnits: escrowUnits,
+        balloonYears: kind == SharedCalculatorKind.analysis
+            ? router?.lastAnalysisBalloonYears
+            : null,
+      );
+
+      await copyAndShareCalculatorLink(
+        context,
+        payload: SharedCalculatorPayload(
+          kind: kind,
+          data: setup.toCompactJson(),
+        ),
+        summaryItems: [
+          if (provider.loanAmount != null)
+            'Loan ${CurrencyFormatter.formatCompactCurrency(provider.loanAmount)}',
+          if (provider.interestRate != null)
+            'Rate ${CurrencyFormatter.formatPercent(provider.interestRate, decimals: 3)}',
+          if (provider.termYears != null)
+            CurrencyFormatter.formatYears(provider.termYears),
+        ],
       );
     }
 
@@ -385,9 +486,25 @@ class _AppBarActions extends StatelessWidget {
       NlpBottomSheet.show(context);
     }
 
+    void openHelp() {
+      final router = Provider.of<AppRouter?>(context, listen: false);
+      if (router != null && router.navigatorKey.currentState != null) {
+        router.openHelp();
+        return;
+      }
+      Navigator.of(
+        context,
+      ).push(MaterialPageRoute<void>(builder: (_) => const HelpScreen()));
+    }
+
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
+        if (shareableKind != null)
+          ShareCalculatorLinkIconButton(
+            tooltip: 'Copy ${shareableKind.displayName} link',
+            onPressed: copyCalculatorLink,
+          ),
         IconButton(
           icon: const Icon(Icons.ios_share),
           onPressed: isCalculatorTab ? openShareQuote : null,
@@ -398,6 +515,11 @@ class _AppBarActions extends StatelessWidget {
           onPressed: showNlp,
           tooltip: 'Voice/Text input',
         ),
+        IconButton(
+          icon: const Icon(Icons.help_outline),
+          onPressed: openHelp,
+          tooltip: 'How-To & FAQs',
+        ),
         PopupMenuButton<String>(
           icon: Icon(compact ? Icons.more_vert : Icons.settings_outlined),
           tooltip: 'More',
@@ -407,7 +529,7 @@ class _AppBarActions extends StatelessWidget {
                 context.read<AppRouter>().openSettings();
                 break;
               case 'how_to':
-                InfoDialog.show(context);
+                openHelp();
                 break;
               case 'workspace':
                 onWorkspace();
@@ -443,8 +565,8 @@ class _AppBarActions extends StatelessWidget {
             const PopupMenuItem(
               value: 'how_to',
               child: ListTile(
-                leading: Icon(Icons.info_outline),
-                title: Text('How to Use'),
+                leading: Icon(Icons.help_outline),
+                title: Text('How-To & FAQs'),
                 contentPadding: EdgeInsets.zero,
               ),
             ),

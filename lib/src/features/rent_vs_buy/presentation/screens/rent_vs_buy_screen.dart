@@ -5,6 +5,8 @@ import 'package:intl/intl.dart';
 import 'package:loan_ranger/src/core/utils/formatters.dart';
 import 'package:loan_ranger/src/features/nlp/application/providers/nlp_settings_provider.dart';
 import 'package:loan_ranger/src/features/nlp/domain/services/nlp_calculator_service.dart';
+import 'package:loan_ranger/src/features/share/domain/models/shared_calculator_link.dart';
+import 'package:loan_ranger/src/features/share/presentation/widgets/share_calculator_link_action.dart';
 import 'package:provider/provider.dart';
 
 import '../../domain/models/rent_vs_buy_calculation.dart';
@@ -14,7 +16,9 @@ import '../../domain/services/rent_vs_buy_calculator.dart';
 final NumberFormat _currency = NumberFormat.simpleCurrency();
 
 class RentVsBuyScreen extends StatefulWidget {
-  const RentVsBuyScreen({super.key});
+  const RentVsBuyScreen({super.key, this.initialLinkData});
+
+  final Map<String, dynamic>? initialLinkData;
 
   @override
   State<RentVsBuyScreen> createState() => _RentVsBuyScreenState();
@@ -49,6 +53,60 @@ class _RentVsBuyScreenState extends State<RentVsBuyScreen> {
   RentVsBuyCalculation? _cachedResult;
   List<FlSpot> _buyingSpots = const [];
   List<FlSpot> _rentingSpots = const [];
+
+  late final Map<String, TextEditingController> _linkControllers = {
+    'hp': _homePriceController,
+    'dp': _downPaymentController,
+    'ir': _interestRateController,
+    'tm': _termController,
+    'tx': _propertyTaxController,
+    'ins': _homeInsuranceController,
+    'hoa': _hoaController,
+    'mnt': _maintenanceController,
+    'cc': _closingCostsController,
+    'pmi': _pmiRateController,
+    'mr': _monthlyRentController,
+    'ri': _rentIncreaseController,
+    'rins': _rentersInsuranceController,
+    'app': _appreciationController,
+    'inv': _investmentReturnController,
+    'tr': _taxRateController,
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    final link = widget.initialLinkData;
+    if (link != null && link.isNotEmpty) {
+      for (final entry in _linkControllers.entries) {
+        final raw = link[entry.key];
+        if (raw is String) {
+          entry.value.text = raw;
+        } else if (raw is num && raw.isFinite) {
+          entry.value.text = raw.toString();
+        }
+      }
+      final rawYears = link['yrs'];
+      if (rawYears is num && rawYears.isFinite) {
+        final yrs = rawYears.round().clamp(1, 30);
+        _analysisYears = yrs;
+      } else if (rawYears is String) {
+        final parsed = int.tryParse(rawYears);
+        if (parsed != null) {
+          _analysisYears = parsed.clamp(1, 30);
+        }
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _calculate();
+      });
+    }
+  }
+
+  Map<String, dynamic> _toLinkData() => <String, dynamic>{
+    for (final entry in _linkControllers.entries)
+      entry.key: entry.value.text.trim(),
+    'yrs': _analysisYears,
+  };
 
   @override
   void dispose() {
@@ -196,6 +254,20 @@ class _RentVsBuyScreenState extends State<RentVsBuyScreen> {
       appBar: AppBar(
         title: const Text('Rent vs Buy Analysis'),
         actions: [
+          ShareCalculatorLinkIconButton(
+            onPressed: () => copyAndShareCalculatorLink(
+              context,
+              payload: SharedCalculatorPayload(
+                kind: SharedCalculatorKind.rentVsBuy,
+                data: _toLinkData(),
+              ),
+              summaryItems: [
+                'Price \$${_homePriceController.text.trim()}',
+                'Rent \$${_monthlyRentController.text.trim()}/mo',
+                '$_analysisYears yrs',
+              ],
+            ),
+          ),
           IconButton(
             icon: Icon(
               _showMethodology ? Icons.visibility_off : Icons.visibility,

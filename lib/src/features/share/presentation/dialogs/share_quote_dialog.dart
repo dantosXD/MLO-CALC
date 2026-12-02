@@ -673,6 +673,45 @@ class _ShareQuoteDialogState extends State<ShareQuoteDialog> {
                           : '✨ AI Client Pitch',
                     ),
                   ),
+                  if (widget.data.calculatorLink != null &&
+                      widget.data.calculatorLink!.isNotEmpty) ...[
+                    TextButton.icon(
+                      onPressed: _busy
+                          ? null
+                          : () async {
+                              await Clipboard.setData(
+                                ClipboardData(
+                                  text: widget.data.calculatorLink!,
+                                ),
+                              );
+                              if (!context.mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Calculator setup link copied'),
+                                  duration: Duration(seconds: 2),
+                                ),
+                              );
+                            },
+                      icon: const Icon(Icons.link, size: 16),
+                      label: const Text('Copy Setup Link'),
+                    ),
+                    TextButton.icon(
+                      onPressed: _busy
+                          ? null
+                          : () {
+                              final link = widget.data.calculatorLink!;
+                              final current = _bodyController.text;
+                              if (!current.contains(link)) {
+                                final prefix = current.trimRight();
+                                _bodyController.text = prefix.isEmpty
+                                    ? 'Open interactive calculator:\n$link'
+                                    : '$prefix\n\nOpen interactive calculator:\n$link';
+                              }
+                            },
+                      icon: const Icon(Icons.add_link, size: 16),
+                      label: const Text('Insert Link'),
+                    ),
+                  ],
                 ],
               ),
               const SizedBox(height: 4),

@@ -33,6 +33,36 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
       '${provider.loanAmount}|${provider.interestRate}|${provider.termYears}|${provider.payment}|${provider.isInterestOnly}';
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final router = Provider.of<AppRouter?>(context, listen: false);
+    final pendingYears = router?.consumePendingAnalysisBalloonYears();
+    if (pendingYears != null && pendingYears > 0) {
+      final text = pendingYears == pendingYears.roundToDouble()
+          ? pendingYears.toInt().toString()
+          : pendingYears.toString();
+      _balloonYearsController.text = text;
+      router?.lastAnalysisBalloonYears = pendingYears;
+      final calculatorProvider = Provider.of<CalculatorProvider?>(
+        context,
+        listen: false,
+      );
+      if (calculatorProvider != null &&
+          calculatorProvider.loanAmount != null &&
+          calculatorProvider.interestRate != null &&
+          calculatorProvider.termYears != null &&
+          balloonYearsError(pendingYears, calculatorProvider.termYears!) ==
+              null) {
+        _balloonBalance = calculatorProvider.calculateRemainingBalance(
+          pendingYears,
+        );
+        _calculatedBalloonYears = pendingYears;
+        _balloonFingerprint = _loanFingerprint(calculatorProvider);
+      }
+    }
+  }
+
+  @override
   void dispose() {
     _balloonYearsController.dispose();
     super.dispose();
@@ -195,6 +225,10 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
                                     calculatorProvider.termYears!,
                                   );
                                   if (balloonError == null) {
+                                    Provider.of<AppRouter?>(
+                                      context,
+                                      listen: false,
+                                    )?.lastAnalysisBalloonYears = years;
                                     setState(() {
                                       _balloonBalance = calculatorProvider
                                           .calculateRemainingBalance(years!);

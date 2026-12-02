@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +8,7 @@ import 'package:loan_ranger/src/features/calculator/application/controllers/loan
 import 'package:loan_ranger/src/features/calculator/application/providers/calculator_display_provider.dart';
 import 'package:loan_ranger/src/features/calculator/application/providers/calculator_provider.dart';
 import 'package:loan_ranger/src/features/calculator/application/states/loan_quote_state.dart';
+import 'package:loan_ranger/src/features/calculator/domain/models/escrow_unit.dart';
 import 'package:loan_ranger/src/features/calculator/presentation/widgets/calculator_button.dart';
 import 'package:loan_ranger/src/theme/app_theme.dart';
 import 'package:provider/provider.dart';
@@ -22,11 +25,33 @@ class _ModernCalculatorState extends State<ModernCalculator> {
   LoanQuoteController? _loanQuoteController;
   CalculatorDisplayNotifier? _displayNotifier;
   double? _lastPresentedValue;
+  EscrowUnitPreferences _escrowUnits = const EscrowUnitPreferences.defaults();
 
   @override
   void initState() {
     super.initState();
     _focusNode = FocusNode();
+    unawaited(_loadEscrowUnits());
+  }
+
+  Future<void> _loadEscrowUnits() async {
+    final loaded = await EscrowUnitPreferences.load();
+    if (!mounted) return;
+    setState(() => _escrowUnits = loaded);
+  }
+
+  void _setAllEscrowPeriod(EscrowPeriod period) {
+    unawaited(HapticFeedback.selectionClick());
+    final next = _escrowUnits.withAll(period);
+    setState(() => _escrowUnits = next);
+    unawaited(next.save());
+  }
+
+  void _setFieldEscrowPeriod(EscrowField field, EscrowPeriod period) {
+    unawaited(HapticFeedback.selectionClick());
+    final next = _escrowUnits.withField(field, period);
+    setState(() => _escrowUnits = next);
+    unawaited(next.save());
   }
 
   @override
@@ -199,6 +224,9 @@ class _ModernCalculatorState extends State<ModernCalculator> {
                           child: _SecondaryFieldsRow(
                             calc: calc,
                             display: display,
+                            escrowUnits: _escrowUnits,
+                            onSetAllPeriod: _setAllEscrowPeriod,
+                            onSetFieldPeriod: _setFieldEscrowPeriod,
                           ),
                         ),
                         const SizedBox(height: 6),
@@ -748,14 +776,21 @@ void _clearChipField(
 void _showChipOptions(
   BuildContext context,
   String label,
-  String formattedValue,
-  double rawValue,
-  CalculatorDisplayNotifier display,
-) {
+  String? formattedValue,
+  double? rawValue,
+  CalculatorDisplayNotifier display, {
+  EscrowPeriod? activePeriod,
+  VoidCallback? onTogglePeriod,
+}) {
   HapticFeedback.lightImpact();
-  final box = context.findRenderObject() as RenderBox;
+  final box = context.findRenderObject() as RenderBox?;
+  if (box == null) return;
   final position = box.localToGlobal(Offset.zero);
   final size = box.size;
+  final headerText = formattedValue != null
+      ? '$label${activePeriod != null ? ' (${activePeriod.label})' : ''}: $formattedValue'
+      : '$label${activePeriod != null ? ' (${activePeriod.label})' : ''}';
+
   showMenu<String>(
     context: context,
     position: RelativeRect.fromLTRB(
@@ -768,32 +803,54 @@ void _showChipOptions(
       PopupMenuItem<String>(
         enabled: false,
         child: Text(
-          '$label: $formattedValue',
+          headerText,
           style: const TextStyle(fontWeight: FontWeight.bold),
         ),
       ),
-      const PopupMenuItem<String>(
-        value: 'copy',
-        child: ListTile(
-          dense: true,
-          leading: Icon(Icons.copy, size: 20),
-          title: Text('Copy'),
-          contentPadding: EdgeInsets.zero,
+      if (activePeriod != null && onTogglePeriod != null)
+        PopupMenuItem<String>(
+          value: 'toggle_unit',
+          child: ListTile(
+            dense: true,
+            leading: const Icon(Icons.swap_horiz, size: 20),
+            title: Text(
+              'Switch to ${activePeriod.toggled.label} (${activePeriod.toggled.suffix})',
+            ),
+            contentPadding: EdgeInsets.zero,
+          ),
         ),
-      ),
-      const PopupMenuItem<String>(
-        value: 'edit',
-        child: ListTile(
-          dense: true,
-          leading: Icon(Icons.edit, size: 20),
-          title: Text('Edit'),
-          contentPadding: EdgeInsets.zero,
+      if (rawValue != null && formattedValue != null) ...[
+        const PopupMenuItem<String>(
+          value: 'copy',
+          child: ListTile(
+            dense: true,
+            leading: Icon(Icons.copy, size: 20),
+            title: Text('Copy'),
+            contentPadding: EdgeInsets.zero,
+          ),
         ),
-      ),
+        const PopupMenuItem<String>(
+          value: 'edit',
+          child: ListTile(
+            dense: true,
+            leading: Icon(Icons.edit, size: 20),
+            title: Text('Edit'),
+            contentPadding: EdgeInsets.zero,
+          ),
+        ),
+      ],
     ],
   ).then((action) {
+    if (action == 'toggle_unit') {
+      onTogglePeriod?.call();
+      return;
+    }
+    if (rawValue == null || formattedValue == null) return;
     if (action == 'copy') {
-      Clipboard.setData(ClipboardData(text: rawValue.toString()));
+      final cleanVal = rawValue == rawValue.roundToDouble()
+          ? rawValue.toStringAsFixed(0)
+          : rawValue.toStringAsFixed(2);
+      Clipboard.setData(ClipboardData(text: cleanVal));
       if (context.mounted) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
@@ -807,7 +864,10 @@ void _showChipOptions(
           );
       }
     } else if (action == 'edit') {
-      display.setDisplayValue(rawValue.toString());
+      final cleanVal = rawValue == rawValue.roundToDouble()
+          ? rawValue.toStringAsFixed(0)
+          : rawValue.toStringAsFixed(2);
+      display.setDisplayValue(cleanVal);
       if (context.mounted) {
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
@@ -911,202 +971,227 @@ class _StatChip extends StatelessWidget {
 }
 
 class _SecondaryFieldsRow extends StatelessWidget {
-  const _SecondaryFieldsRow({required this.calc, required this.display});
+  const _SecondaryFieldsRow({
+    required this.calc,
+    required this.display,
+    required this.escrowUnits,
+    required this.onSetAllPeriod,
+    required this.onSetFieldPeriod,
+  });
 
   final CalculatorProvider calc;
   final CalculatorDisplayNotifier display;
+  final EscrowUnitPreferences escrowUnits;
+  final ValueChanged<EscrowPeriod> onSetAllPeriod;
+  final void Function(EscrowField field, EscrowPeriod period) onSetFieldPeriod;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        _RowChip(
-          label: 'Price',
-          value: calc.price,
-          color: AppTheme.loanButton,
-          onTap: () =>
-              _setFromDisplay(context, 'Price', (v) => calc.setPrice(value: v)),
-          onLongPress: calc.price != null
-              ? () {
-                  _showChipOptions(
-                    context,
-                    'Price',
-                    CurrencyFormatter.formatCurrency(calc.price),
-                    calc.price!,
-                    display,
-                  );
-                }
-              : null,
-          onDoubleTap: calc.price != null
-              ? () {
-                  final prev = calc.price;
-                  _clearChipField(
-                    context,
-                    'Price',
-                    () => calc.clearPrice(),
-                    undoAction: () => calc.setPrice(value: prev),
-                  );
-                }
-              : null,
-        ),
-        Selector<CalculatorProvider, (double?, double?, double?)>(
-          selector: (_, calc) =>
-              (calc.downPayment, calc.downPaymentPercentage, calc.price),
-          builder: (context, values, _) {
-            final (downPayment, downPaymentPct, price) = values;
-            return _RowChip(
-              label: 'DnPmt',
-              value: downPayment,
-              // Stored value is a percent when < 100; show the dollar amount.
-              valueText: downPayment != null && downPayment < 100
-                  ? (price != null
-                        ? CurrencyFormatter.formatCompactCurrency(
-                            price * downPayment / 100,
-                          )
-                        : CurrencyFormatter.formatPercent(
-                            downPayment,
-                            decimals: 2,
-                          ))
-                  : null,
-              color: AppTheme.successGreen,
+        // Row 1: Purchase Price, Down Payment & Global /mo | /yr toggle
+        Row(
+          children: [
+            _RowChip(
+              label: 'Price',
+              value: calc.price,
+              color: AppTheme.loanButton,
               onTap: () => _setFromDisplay(
                 context,
-                'Down Pmt',
-                (v) => calc.setDownPayment(value: v),
-                allowZero: true,
+                'Price',
+                (v) => calc.setPrice(value: v),
               ),
-              onLongPress: downPayment != null
+              onLongPress: calc.price != null
                   ? () {
                       _showChipOptions(
                         context,
-                        'Down Payment',
-                        LoanQuoteState.formatDownPaymentDisplay(
-                          downPayment: downPayment,
-                          price: calc.price,
-                          loanAmount: calc.loanAmount,
-                        ),
-                        downPayment,
+                        'Price',
+                        CurrencyFormatter.formatCurrency(calc.price),
+                        calc.price!,
                         display,
                       );
                     }
                   : null,
-              onDoubleTap: downPayment != null
+              onDoubleTap: calc.price != null
                   ? () {
-                      final prev = downPayment;
+                      final prev = calc.price;
                       _clearChipField(
                         context,
-                        'Down Payment',
-                        () => calc.clearDownPayment(),
-                        undoAction: () => calc.setDownPayment(value: prev),
+                        'Price',
+                        () => calc.clearPrice(),
+                        undoAction: () => calc.setPrice(value: prev),
                       );
                     }
                   : null,
-              subtitle: downPaymentPct != null
-                  ? CurrencyFormatter.formatPercent(downPaymentPct, decimals: 2)
-                  : null,
-            );
-          },
+            ),
+            Selector<CalculatorProvider, (double?, double?, double?)>(
+              selector: (_, calc) =>
+                  (calc.downPayment, calc.downPaymentPercentage, calc.price),
+              builder: (context, values, _) {
+                final (downPayment, downPaymentPct, price) = values;
+                return _RowChip(
+                  label: 'DnPmt',
+                  value: downPayment,
+                  // Stored value is a percent when < 100; show the dollar amount.
+                  valueText: downPayment != null && downPayment < 100
+                      ? (price != null
+                            ? CurrencyFormatter.formatCompactCurrency(
+                                price * downPayment / 100,
+                              )
+                            : CurrencyFormatter.formatPercent(
+                                downPayment,
+                                decimals: 2,
+                              ))
+                      : null,
+                  color: AppTheme.successGreen,
+                  onTap: () => _setFromDisplay(
+                    context,
+                    'Down Pmt',
+                    (v) => calc.setDownPayment(value: v),
+                    allowZero: true,
+                  ),
+                  onLongPress: downPayment != null
+                      ? () {
+                          _showChipOptions(
+                            context,
+                            'Down Payment',
+                            LoanQuoteState.formatDownPaymentDisplay(
+                              downPayment: downPayment,
+                              price: calc.price,
+                              loanAmount: calc.loanAmount,
+                            ),
+                            downPayment,
+                            display,
+                          );
+                        }
+                      : null,
+                  onDoubleTap: downPayment != null
+                      ? () {
+                          final prev = downPayment;
+                          _clearChipField(
+                            context,
+                            'Down Payment',
+                            () => calc.clearDownPayment(),
+                            undoAction: () => calc.setDownPayment(value: prev),
+                          );
+                        }
+                      : null,
+                  subtitle: downPaymentPct != null
+                      ? CurrencyFormatter.formatPercent(
+                          downPaymentPct,
+                          decimals: 2,
+                        )
+                      : null,
+                );
+              },
+            ),
+            Padding(
+              padding: const EdgeInsets.only(left: 2),
+              child: _EscrowPeriodToggle(
+                escrowUnits: escrowUnits,
+                onSelectPeriod: onSetAllPeriod,
+              ),
+            ),
+          ],
         ),
-        _RowChip(
-          label: 'Tax',
-          value: calc.propertyTax,
-          color: AppTheme.pitiButton,
-          onTap: () => _setFromDisplay(
-            context,
-            'Tax/yr',
-            (v) => calc.setPropertyTax(value: v),
-            allowZero: true,
-          ),
-          onLongPress: calc.propertyTax != null
-              ? () {
-                  _showChipOptions(
-                    context,
-                    'Tax',
-                    CurrencyFormatter.formatCurrency(calc.propertyTax),
-                    calc.propertyTax!,
-                    display,
-                  );
-                }
-              : null,
-          onDoubleTap: calc.propertyTax != null
-              ? () {
-                  final prev = calc.propertyTax;
-                  _clearChipField(
-                    context,
-                    'Tax',
-                    () => calc.clearPropertyTax(),
-                    undoAction: () => calc.setPropertyTax(value: prev),
-                  );
-                }
-              : null,
-        ),
-        _RowChip(
-          label: 'Ins',
-          value: calc.homeInsurance,
-          color: AppTheme.pitiButton,
-          onTap: () => _setFromDisplay(
-            context,
-            'Ins/yr',
-            (v) => calc.setHomeInsurance(value: v),
-            allowZero: true,
-          ),
-          onLongPress: calc.homeInsurance != null
-              ? () {
-                  _showChipOptions(
-                    context,
-                    'Insurance',
-                    CurrencyFormatter.formatCurrency(calc.homeInsurance),
-                    calc.homeInsurance!,
-                    display,
-                  );
-                }
-              : null,
-          onDoubleTap: calc.homeInsurance != null
-              ? () {
-                  final prev = calc.homeInsurance;
-                  _clearChipField(
-                    context,
-                    'Insurance',
-                    () => calc.clearHomeInsurance(),
-                    undoAction: () => calc.setHomeInsurance(value: prev),
-                  );
-                }
-              : null,
-        ),
-        _RowChip(
-          label: 'HOA',
-          value: calc.monthlyExpenses,
-          color: AppTheme.warningOrange,
-          onTap: () => _setFromDisplay(
-            context,
-            'HOA/mo',
-            (v) => calc.setMonthlyExpenses(value: v),
-            allowZero: true,
-          ),
-          onLongPress: calc.monthlyExpenses != null
-              ? () {
-                  _showChipOptions(
-                    context,
-                    'HOA',
-                    CurrencyFormatter.formatCurrency(calc.monthlyExpenses),
-                    calc.monthlyExpenses!,
-                    display,
-                  );
-                }
-              : null,
-          onDoubleTap: calc.monthlyExpenses != null
-              ? () {
-                  final prev = calc.monthlyExpenses;
-                  _clearChipField(
-                    context,
-                    'HOA',
-                    () => calc.clearMonthlyExpenses(),
-                    undoAction: () => calc.setMonthlyExpenses(value: prev),
-                  );
-                }
-              : null,
+        const SizedBox(height: 4),
+        // Row 2: Escrow / PITI chips (Tax, Ins, PMI, HOA)
+        Row(
+          children: [
+            _buildEscrowChip(
+              context: context,
+              field: EscrowField.tax,
+              storedValue: calc.propertyTax,
+              color: AppTheme.pitiButton,
+              onSave: (v) => calc.setPropertyTax(value: v),
+              onClear: () => calc.clearPropertyTax(),
+            ),
+            _buildEscrowChip(
+              context: context,
+              field: EscrowField.insurance,
+              storedValue: calc.homeInsurance,
+              color: AppTheme.pitiButton,
+              onSave: (v) => calc.setHomeInsurance(value: v),
+              onClear: () => calc.clearHomeInsurance(),
+            ),
+            _buildEscrowChip(
+              context: context,
+              field: EscrowField.pmi,
+              storedValue: calc.mortgageInsurance,
+              color: AppTheme.primaryTeal,
+              onSave: (v) => calc.setMortgageInsurance(value: v),
+              onClear: () => calc.clearMortgageInsurance(),
+            ),
+            _buildEscrowChip(
+              context: context,
+              field: EscrowField.hoa,
+              storedValue: calc.monthlyExpenses,
+              color: AppTheme.warningOrange,
+              onSave: (v) => calc.setMonthlyExpenses(value: v),
+              onClear: () => calc.clearMonthlyExpenses(),
+            ),
+          ],
         ),
       ],
+    );
+  }
+
+  Widget _buildEscrowChip({
+    required BuildContext context,
+    required EscrowField field,
+    required double? storedValue,
+    required Color color,
+    required void Function(double?) onSave,
+    required VoidCallback onClear,
+  }) {
+    final period = escrowUnits.periodFor(field);
+    final displayedValue = storedValue != null
+        ? EscrowUnitConverter.fromStoredValue(field, storedValue, period)
+        : null;
+
+    return Builder(
+      builder: (chipContext) => _RowChip(
+        label: field.label,
+        unitBadge: period.suffix,
+        value: displayedValue,
+        color: color,
+        onTap: () => _setFromDisplay(
+          context,
+          '${field.label}${period.suffix}',
+          (entered) {
+            final converted = EscrowUnitConverter.toStoredValue(
+              field,
+              entered,
+              period,
+            );
+            onSave(converted);
+          },
+          allowZero: true,
+        ),
+        onLongPress: () => _showChipOptions(
+          chipContext,
+          field.displayName,
+          displayedValue != null
+              ? CurrencyFormatter.formatCurrency(displayedValue)
+              : null,
+          displayedValue,
+          display,
+          activePeriod: period,
+          onTogglePeriod: () => onSetFieldPeriod(field, period.toggled),
+        ),
+        onDoubleTap: storedValue != null
+            ? () {
+                final prev = storedValue;
+                _clearChipField(
+                  context,
+                  field.displayName,
+                  onClear,
+                  undoAction: () => onSave(prev),
+                );
+              }
+            : null,
+      ),
     );
   }
 
@@ -1136,6 +1221,100 @@ class _SecondaryFieldsRow extends StatelessWidget {
   }
 }
 
+class _EscrowPeriodToggle extends StatelessWidget {
+  const _EscrowPeriodToggle({
+    required this.escrowUnits,
+    required this.onSelectPeriod,
+  });
+
+  final EscrowUnitPreferences escrowUnits;
+  final ValueChanged<EscrowPeriod> onSelectPeriod;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bgColor = isDark
+        ? Colors.white.withValues(alpha: 0.06)
+        : Colors.grey.shade200;
+
+    return Tooltip(
+      message: 'Switch Tax, Ins, PMI & HOA between Monthly and Annual',
+      child: Container(
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.1)
+                : Colors.grey.shade300,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _PeriodSegment(
+              key: const Key('escrow_unit_toggle_mo'),
+              label: '/mo',
+              selected: escrowUnits.allMonthly,
+              onTap: () => onSelectPeriod(EscrowPeriod.monthly),
+            ),
+            _PeriodSegment(
+              key: const Key('escrow_unit_toggle_yr'),
+              label: '/yr',
+              selected: escrowUnits.allAnnual,
+              onTap: () => onSelectPeriod(EscrowPeriod.annual),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PeriodSegment extends StatelessWidget {
+  const _PeriodSegment({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final selectedBg = AppTheme.primaryTeal.withValues(
+      alpha: isDark ? 0.35 : 0.18,
+    );
+    final selectedFg = isDark ? Colors.white : AppTheme.primaryNavy;
+    final unselectedFg = isDark ? Colors.white60 : Colors.grey.shade700;
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(6),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? selectedBg : Colors.transparent,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 10,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: selected ? selectedFg : unselectedFg,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Confirmation text for a value assigned from the display: rate and term are
 /// not dollars, and a down payment under 100 is a percent (see LoanQuoteState).
 @visibleForTesting
@@ -1157,6 +1336,7 @@ class _RowChip extends StatelessWidget {
     required this.value,
     required this.color,
     required this.onTap,
+    this.unitBadge,
     this.onLongPress,
     this.onDoubleTap,
     this.subtitle,
@@ -1164,6 +1344,7 @@ class _RowChip extends StatelessWidget {
   });
 
   final String label;
+  final String? unitBadge;
   final double? value;
   final String? valueText;
   final Color color;
@@ -1176,14 +1357,19 @@ class _RowChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final hasValue = value != null;
+    final tooltipText = unitBadge != null
+        ? (hasValue
+              ? '$label$unitBadge: Tap to set, long-press to switch /mo or /yr, double-tap to clear'
+              : '$label$unitBadge: Tap to set from display, long-press to switch /mo or /yr')
+        : (hasValue
+              ? '$label: Long-press for options, double-tap to clear'
+              : '$label: Tap to set from display');
 
     return Expanded(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 2),
         child: Tooltip(
-          message: hasValue
-              ? '$label: Long-press for options, double-tap to clear'
-              : '$label: Tap to set from display',
+          message: tooltipText,
           waitDuration: const Duration(milliseconds: 500),
           child: Material(
             color: Colors.transparent,
@@ -1193,7 +1379,7 @@ class _RowChip extends StatelessWidget {
               onDoubleTap: onDoubleTap,
               borderRadius: BorderRadius.circular(8),
               child: Container(
-                padding: const EdgeInsets.symmetric(vertical: 8),
+                padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 2),
                 decoration: BoxDecoration(
                   color: hasValue
                       ? color.withValues(alpha: isDark ? 0.15 : 0.1)
@@ -1205,19 +1391,42 @@ class _RowChip extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
-                      label,
-                      style: TextStyle(
-                        fontSize: 9,
-                        fontWeight: FontWeight.w500,
-                        color: hasValue ? color : Colors.grey,
-                      ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.w600,
+                              color: hasValue ? color : Colors.grey,
+                            ),
+                          ),
+                        ),
+                        if (unitBadge != null)
+                          Text(
+                            unitBadge!,
+                            style: TextStyle(
+                              fontSize: 8,
+                              fontWeight: FontWeight.w500,
+                              color: hasValue
+                                  ? color.withValues(alpha: 0.85)
+                                  : Colors.grey.shade500,
+                            ),
+                          ),
+                      ],
                     ),
                     Text(
                       hasValue
                           ? (valueText ??
                                 CurrencyFormatter.formatCompactCurrency(value))
                           : '--',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w700,
@@ -1229,6 +1438,8 @@ class _RowChip extends StatelessWidget {
                     if (subtitle != null)
                       Text(
                         subtitle!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 8,
                           fontWeight: FontWeight.w500,

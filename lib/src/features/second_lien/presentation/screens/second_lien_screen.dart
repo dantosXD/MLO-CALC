@@ -1,53 +1,158 @@
 import 'package:flutter/material.dart';
 import 'package:loan_ranger/src/core/utils/formatters.dart';
+import 'package:loan_ranger/src/features/share/domain/models/shared_calculator_link.dart';
+import 'package:loan_ranger/src/features/share/presentation/widgets/share_calculator_link_action.dart';
 
 import '../../domain/services/second_lien_calculator.dart';
 
-class SecondLienScreen extends StatelessWidget {
-  const SecondLienScreen({super.key});
+class SecondLienScreen extends StatefulWidget {
+  const SecondLienScreen({super.key, this.initialLinkData});
+
+  final Map<String, dynamic>? initialLinkData;
 
   @override
-  Widget build(BuildContext context) => DefaultTabController(
-    length: 2,
-    child: Scaffold(
-      appBar: AppBar(
-        title: const Text('Second Lien'),
-        bottom: const TabBar(
-          tabs: [
-            Tab(text: 'Piggyback'),
-            Tab(text: 'HELOC'),
-          ],
-        ),
-      ),
-      body: const TabBarView(children: [_PiggybackTab(), _HelocTab()]),
-    ),
-  );
+  State<SecondLienScreen> createState() => _SecondLienScreenState();
 }
 
-mixin _Fields<T extends StatefulWidget> on State<T> {
-  final Map<String, TextEditingController> c = {};
+class _SecondLienScreenState extends State<SecondLienScreen>
+    with SingleTickerProviderStateMixin {
+  static const Map<String, String> _piggybackDefaults = {
+    'sl_first_ltv': '80',
+    'sl_second_ltv': '10',
+    'sl_term': '30',
+  };
+  static const List<String> _piggybackKeys = [
+    'sl_price',
+    'sl_first_ltv',
+    'sl_second_ltv',
+    'sl_first_rate',
+    'sl_second_rate',
+    'sl_term',
+    'sl_second_term',
+    'sl_mi',
+  ];
+  static const Map<String, String> _helocDefaults = {'hl_cltv': '85'};
+  static const List<String> _helocKeys = [
+    'hl_value',
+    'hl_first',
+    'hl_cltv',
+    'hl_draw',
+    'hl_rate',
+    'hl_repay',
+  ];
 
-  void init(List<String> keys, {Map<String, String> defaults = const {}}) {
-    for (final k in keys) {
-      c[k] = TextEditingController(text: defaults[k] ?? '');
+  late final TabController _tabController;
+  late final Map<String, TextEditingController> _piggybackControllers = {
+    for (final k in _piggybackKeys)
+      k: TextEditingController(text: _piggybackDefaults[k] ?? ''),
+  };
+  late final Map<String, TextEditingController> _helocControllers = {
+    for (final k in _helocKeys)
+      k: TextEditingController(text: _helocDefaults[k] ?? ''),
+  };
+
+  @override
+  void initState() {
+    super.initState();
+    final link = widget.initialLinkData;
+    final rawTab = link?['tab'];
+    final initialTab = rawTab is num
+        ? rawTab.round().clamp(0, 1)
+        : rawTab is String
+        ? (int.tryParse(rawTab) ?? 0).clamp(0, 1)
+        : 0;
+    _tabController = TabController(
+      length: 2,
+      vsync: this,
+      initialIndex: initialTab,
+    );
+
+    if (link != null && link.isNotEmpty) {
+      for (final entry in _piggybackControllers.entries) {
+        final raw = link[entry.key];
+        if (raw is String) {
+          entry.value.text = raw;
+        } else if (raw is num && raw.isFinite) {
+          entry.value.text = raw.toString();
+        }
+      }
+      for (final entry in _helocControllers.entries) {
+        final raw = link[entry.key];
+        if (raw is String) {
+          entry.value.text = raw;
+        } else if (raw is num && raw.isFinite) {
+          entry.value.text = raw.toString();
+        }
+      }
     }
   }
 
   @override
   void dispose() {
-    for (final x in c.values) {
-      x.dispose();
+    _tabController.dispose();
+    for (final c in _piggybackControllers.values) {
+      c.dispose();
+    }
+    for (final c in _helocControllers.values) {
+      c.dispose();
     }
     super.dispose();
   }
 
-  double? v(String k) => double.tryParse(c[k]!.text);
+  Map<String, dynamic> _toLinkData() => <String, dynamic>{
+    'tab': _tabController.index,
+    for (final entry in _piggybackControllers.entries)
+      if (entry.value.text.trim().isNotEmpty)
+        entry.key: entry.value.text.trim(),
+    for (final entry in _helocControllers.entries)
+      if (entry.value.text.trim().isNotEmpty)
+        entry.key: entry.value.text.trim(),
+  };
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: const Text('Second Lien'),
+      actions: [
+        ShareCalculatorLinkIconButton(
+          onPressed: () => copyAndShareCalculatorLink(
+            context,
+            payload: SharedCalculatorPayload(
+              kind: SharedCalculatorKind.secondLien,
+              data: _toLinkData(),
+            ),
+            summaryItems: [_tabController.index == 0 ? 'Piggyback' : 'HELOC'],
+          ),
+        ),
+      ],
+      bottom: TabBar(
+        controller: _tabController,
+        tabs: const [
+          Tab(text: 'Piggyback'),
+          Tab(text: 'HELOC'),
+        ],
+      ),
+    ),
+    body: TabBarView(
+      controller: _tabController,
+      children: [
+        _PiggybackTab(controllers: _piggybackControllers),
+        _HelocTab(controllers: _helocControllers),
+      ],
+    ),
+  );
+}
+
+mixin _Fields<T extends StatefulWidget> on State<T> {
+  Map<String, TextEditingController> get controllers;
+
+  double? v(String k) => double.tryParse(controllers[k]!.text);
 
   Widget field(String k, String label) => SizedBox(
     width: 160,
     child: TextField(
       key: Key(k),
-      controller: c[k],
+      controller: controllers[k],
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       decoration: InputDecoration(
         labelText: label,
@@ -60,7 +165,9 @@ mixin _Fields<T extends StatefulWidget> on State<T> {
 }
 
 class _PiggybackTab extends StatefulWidget {
-  const _PiggybackTab();
+  const _PiggybackTab({required this.controllers});
+
+  final Map<String, TextEditingController> controllers;
 
   @override
   State<_PiggybackTab> createState() => _PiggybackTabState();
@@ -72,22 +179,7 @@ class _PiggybackTabState extends State<_PiggybackTab>
   bool get wantKeepAlive => true;
 
   @override
-  void initState() {
-    super.initState();
-    init(
-      [
-        'sl_price',
-        'sl_first_ltv',
-        'sl_second_ltv',
-        'sl_first_rate',
-        'sl_second_rate',
-        'sl_term',
-        'sl_second_term',
-        'sl_mi',
-      ],
-      defaults: {'sl_first_ltv': '80', 'sl_second_ltv': '10', 'sl_term': '30'},
-    );
-  }
+  Map<String, TextEditingController> get controllers => widget.controllers;
 
   @override
   Widget build(BuildContext context) {
@@ -154,7 +246,9 @@ class _PiggybackTabState extends State<_PiggybackTab>
 }
 
 class _HelocTab extends StatefulWidget {
-  const _HelocTab();
+  const _HelocTab({required this.controllers});
+
+  final Map<String, TextEditingController> controllers;
 
   @override
   State<_HelocTab> createState() => _HelocTabState();
@@ -166,13 +260,7 @@ class _HelocTabState extends State<_HelocTab>
   bool get wantKeepAlive => true;
 
   @override
-  void initState() {
-    super.initState();
-    init(
-      ['hl_value', 'hl_first', 'hl_cltv', 'hl_draw', 'hl_rate', 'hl_repay'],
-      defaults: {'hl_cltv': '85'},
-    );
-  }
+  Map<String, TextEditingController> get controllers => widget.controllers;
 
   @override
   Widget build(BuildContext context) {

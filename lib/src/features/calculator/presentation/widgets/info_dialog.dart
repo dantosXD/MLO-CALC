@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:loan_ranger/src/features/help/presentation/screens/help_screen.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 class InfoDialog extends StatelessWidget {
@@ -75,6 +76,15 @@ class InfoDialog extends StatelessWidget {
         ),
       ),
       actions: [
+        FilledButton.tonal(
+          onPressed: () {
+            Navigator.of(context).pop();
+            Navigator.of(
+              context,
+            ).push(MaterialPageRoute<void>(builder: (_) => const HelpScreen()));
+          },
+          child: const Text('Open Full Guide & FAQs'),
+        ),
         TextButton(
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Got it'),

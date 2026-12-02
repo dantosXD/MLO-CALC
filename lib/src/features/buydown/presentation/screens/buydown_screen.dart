@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
 import 'package:loan_ranger/src/core/utils/formatters.dart';
 import 'package:loan_ranger/src/features/calculator/application/providers/calculator_provider.dart';
+import 'package:loan_ranger/src/features/share/domain/models/shared_calculator_link.dart';
+import 'package:loan_ranger/src/features/share/presentation/widgets/share_calculator_link_action.dart';
 import 'package:provider/provider.dart';
 
 import '../../domain/models/buydown.dart';
 import '../../domain/services/buydown_calculator.dart';
 
 class BuydownScreen extends StatefulWidget {
-  const BuydownScreen({super.key});
+  const BuydownScreen({super.key, this.initialLinkData});
+
+  final Map<String, dynamic>? initialLinkData;
 
   @override
   State<BuydownScreen> createState() => _BuydownScreenState();
@@ -23,6 +27,23 @@ class _BuydownScreenState extends State<BuydownScreen> {
   @override
   void initState() {
     super.initState();
+    final link = widget.initialLinkData;
+    if (link != null && link.isNotEmpty) {
+      _loan.text = _str(link['loan']);
+      _rate.text = _str(link['rate']);
+      _term.text = _str(link['term']);
+      final rawType = link['type'];
+      if (rawType is String) {
+        for (final t in BuydownType.values) {
+          if (t.name == rawType) {
+            _type = t;
+            break;
+          }
+        }
+      }
+      return;
+    }
+
     final p = Provider.of<CalculatorProvider?>(context, listen: false);
     String fmt(double? v) =>
         (v == null || !v.isFinite || v <= 0) ? '' : v.toString();
@@ -30,6 +51,19 @@ class _BuydownScreenState extends State<BuydownScreen> {
     _rate.text = fmt(p?.interestRate);
     _term.text = fmt(p?.termYears);
   }
+
+  static String _str(Object? v) => v is String
+      ? v
+      : v is num && v.isFinite
+      ? v.toString()
+      : '';
+
+  Map<String, dynamic> _toLinkData() => <String, dynamic>{
+    if (_loan.text.trim().isNotEmpty) 'loan': _loan.text.trim(),
+    if (_rate.text.trim().isNotEmpty) 'rate': _rate.text.trim(),
+    if (_term.text.trim().isNotEmpty) 'term': _term.text.trim(),
+    'type': _type.name,
+  };
 
   @override
   void dispose() {
@@ -82,7 +116,25 @@ class _BuydownScreenState extends State<BuydownScreen> {
     }
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Temporary Buydown')),
+      appBar: AppBar(
+        title: const Text('Temporary Buydown'),
+        actions: [
+          ShareCalculatorLinkIconButton(
+            onPressed: () => copyAndShareCalculatorLink(
+              context,
+              payload: SharedCalculatorPayload(
+                kind: SharedCalculatorKind.buydown,
+                data: _toLinkData(),
+              ),
+              summaryItems: [
+                _type.label,
+                if (loan != null) 'Loan ${formatMoneyOrDash(loan)}',
+                if (rate != null) 'Rate ${rate.toStringAsFixed(3)}%',
+              ],
+            ),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [

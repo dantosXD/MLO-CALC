@@ -9,6 +9,7 @@ import 'package:loan_ranger/src/features/calculator/application/states/qualifica
 import 'package:loan_ranger/src/features/calculator/domain/models/calculation_result.dart';
 import 'package:loan_ranger/src/features/calculator/domain/models/calculator_state.dart';
 import 'package:loan_ranger/src/features/calculator/domain/services/qualification_service.dart';
+import 'package:loan_ranger/src/features/share/domain/models/shared_calculator_link.dart';
 
 class QualificationController with ChangeNotifier {
   QualificationController({
@@ -58,6 +59,16 @@ class QualificationController with ChangeNotifier {
       qualRatio1: ratio1,
       qualRatio2: ratio2,
       clearCalculationError: true,
+    );
+    notifyListeners();
+  }
+
+  void hydrateFromSharedSetup(MainCalculatorSetupData setup) {
+    _state = QualificationState(
+      annualIncome: setup.annualIncome,
+      monthlyDebt: setup.monthlyDebt,
+      qualRatio1: setup.qualRatio1 ?? _state.qualRatio1,
+      qualRatio2: setup.qualRatio2 ?? _state.qualRatio2,
     );
     notifyListeners();
   }

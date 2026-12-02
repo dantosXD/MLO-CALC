@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:loan_ranger/src/core/utils/formatters.dart';
+import 'package:loan_ranger/src/features/share/domain/models/shared_calculator_link.dart';
+import 'package:loan_ranger/src/features/share/presentation/widgets/share_calculator_link_action.dart';
 import 'package:provider/provider.dart';
 
 import '../../application/providers/arm_wizard_provider.dart';
@@ -17,10 +19,12 @@ class ArmWizardScreen extends StatefulWidget {
     super.key,
     required this.calculator,
     required this.presetStorage,
+    this.initialLinkData,
   });
 
   final ArmCalculatorService calculator;
   final ArmPresetStorage presetStorage;
+  final Map<String, dynamic>? initialLinkData;
 
   @override
   State<ArmWizardScreen> createState() => _ArmWizardScreenState();
@@ -36,7 +40,13 @@ class _ArmWizardScreenState extends State<ArmWizardScreen> {
       calculator: widget.calculator,
       presetStorage: widget.presetStorage,
     );
-    unawaited(_provider.loadPreset());
+    final link = widget.initialLinkData;
+    if (link != null && link.isNotEmpty) {
+      _provider.updateScenario(ArmScenario.fromJson(link));
+      unawaited(_provider.calculate());
+    } else {
+      unawaited(_provider.loadPreset());
+    }
   }
 
   @override
@@ -112,6 +122,23 @@ class _ArmWizardViewState extends State<_ArmWizardView> {
       appBar: AppBar(
         title: const Text('ARM Wizard'),
         actions: [
+          ShareCalculatorLinkIconButton(
+            onPressed: () {
+              final s = context.read<ArmWizardProvider>().scenario;
+              copyAndShareCalculatorLink(
+                context,
+                payload: SharedCalculatorPayload(
+                  kind: SharedCalculatorKind.arm,
+                  data: s.toJson(),
+                ),
+                summaryItems: [
+                  'Loan ${formatMoneyOrDash(s.loanAmount)}',
+                  'Initial ${s.initialRate.toStringAsFixed(3)}%',
+                  '${s.initialFixedYears.toStringAsFixed(0)}/${s.adjustmentFrequencyYears.toStringAsFixed(0)} ARM',
+                ],
+              );
+            },
+          ),
           IconButton(
             icon: const Icon(Icons.save_outlined),
             tooltip: 'Save preset',
