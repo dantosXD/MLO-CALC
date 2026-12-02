@@ -41,11 +41,22 @@ try {
         Copy-Item (Join-Path $capDir "nginx.conf") $stageDir
         Copy-Item $webOut (Join-Path $stageDir "web") -Recurse
 
-        Write-Host "==> Packaging CapRover tarball..."
-        tar.exe -cf $tarPath -C $stageDir .
+        $stagedWeb = Join-Path $stageDir "web"
+        $stagedCanvasKit = Join-Path $stagedWeb "canvaskit"
+        if (Test-Path $stagedCanvasKit) {
+            Get-ChildItem -Path $stagedCanvasKit -Recurse -Filter "*.symbols" | Remove-Item -Force -ErrorAction SilentlyContinue
+            if (-not (Test-Path (Join-Path $stagedWeb "main.dart.wasm"))) {
+                Get-ChildItem -Path $stagedCanvasKit -Recurse -Filter "skwasm*" | Remove-Item -Force -ErrorAction SilentlyContinue
+            }
+        }
+
+        Write-Host "==> Packaging CapRover tarball (gzip)..."
+        tar.exe -czf $tarPath -C $stageDir .
         if ($LASTEXITCODE -ne 0) {
             throw "tar.exe failed with exit code $LASTEXITCODE"
         }
+        $tarSizeMb = [math]::Round((Get-Item $tarPath).Length / 1MB, 2)
+        Write-Host "==> Tarball size: $tarSizeMb MB"
 
         Write-Host "==> Ensuring app '$AppName' exists on '$Machine'..."
         $appsJson = caprover api -n $Machine -t /user/apps/appDefinitions -m GET -d "{}" -o true 2>&1 | Out-String
