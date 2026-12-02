@@ -236,6 +236,11 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                                       calculatorProvider.setPrice(value: value);
                                     }
                                   },
+                                  onDoubleTap: () => _clearField(
+                                    context,
+                                    'Price',
+                                    calculatorProvider.clearPrice,
+                                  ),
                                   backgroundColor:
                                       AppConstants.functionButtonColor,
                                   foregroundColor: Colors.white,
@@ -299,15 +304,18 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                                         final value = double.tryParse(
                                           displayProvider.displayValue,
                                         );
-                                        // Skip if value is same as current payment (avoid reset)
-                                        if (value != null &&
-                                            value != 0 &&
-                                            value !=
-                                                calculatorProvider.payment) {
-                                          displayProvider.clear();
-                                          calculatorProvider.setPayment(
-                                            value: value,
-                                          );
+                                        // Skip setting if value is same as current payment (avoid reset),
+                                        // and solve payment when display is 0/empty.
+                                        if (value != null && value != 0) {
+                                          if (value !=
+                                              calculatorProvider.payment) {
+                                            displayProvider.clear();
+                                            calculatorProvider.setPayment(
+                                              value: value,
+                                            );
+                                          }
+                                        } else {
+                                          calculatorProvider.calculate();
                                         }
                                       },
                                       onLongPress: () => _showPaymentOptions(
@@ -349,6 +357,11 @@ class _CalculatorScreenState extends State<CalculatorScreen> {
                                       );
                                     }
                                   },
+                                  onDoubleTap: () => _clearField(
+                                    context,
+                                    'Down Payment',
+                                    calculatorProvider.clearDownPayment,
+                                  ),
                                   backgroundColor:
                                       AppConstants.functionButtonColor,
                                   foregroundColor: Colors.white,

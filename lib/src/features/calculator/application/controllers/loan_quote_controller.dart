@@ -224,7 +224,7 @@ class LoanQuoteController with ChangeNotifier {
     notifyListeners();
   }
 
-  void setLoanAmount({double? value}) {
+  void setLoanAmount({double? value, bool syncPurchaseTriangle = true}) {
     if (!_validateValue(value, FinancialValidators.validateLoanAmount)) return;
     if (value == null) {
       _state = _state.copyWith(
@@ -233,7 +233,29 @@ class LoanQuoteController with ChangeNotifier {
       );
       _unregisterManualInput(_ManualVar.loanAmount);
     } else {
-      _state = _state.copyWith(loanAmount: value, clearCalculationError: true);
+      double? derivedDownPayment;
+      double? derivedPrice;
+      if (syncPurchaseTriangle) {
+        if (_state.price != null) {
+          if (value <= _state.price!) {
+            derivedDownPayment = _deriveDownPaymentFromPriceAndLoan(
+              price: _state.price!,
+              loanAmount: value,
+            );
+          }
+        } else if (_state.downPayment != null) {
+          derivedPrice = _derivePriceFromLoanAndDownPayment(
+            loanAmount: value,
+            downPayment: _state.downPayment!,
+          );
+        }
+      }
+      _state = _state.copyWith(
+        loanAmount: value,
+        downPayment: derivedDownPayment,
+        price: derivedPrice,
+        clearCalculationError: true,
+      );
       _registerManualInput(_ManualVar.loanAmount);
     }
 
@@ -324,10 +346,27 @@ class LoanQuoteController with ChangeNotifier {
 
   void setPrice({double? value}) {
     if (!_validateValue(value, FinancialValidators.validatePrice)) return;
-    _state = value == null
-        ? _state.copyWith(clearPrice: true, clearCalculationError: true)
-        : _state.copyWith(price: value, clearCalculationError: true);
-    final didCalculate = _calculateLoanAmountFromPrice();
+    if (value == null) {
+      _state = _state.copyWith(clearPrice: true, clearCalculationError: true);
+      notifyListeners();
+      return;
+    }
+
+    _state = _state.copyWith(price: value, clearCalculationError: true);
+    bool didCalculate = false;
+    if (_state.downPayment != null) {
+      didCalculate = _calculateLoanAmountFromPrice();
+    } else if (_state.loanAmount != null && _state.loanAmount! <= value) {
+      final derivedDown = _deriveDownPaymentFromPriceAndLoan(
+        price: value,
+        loanAmount: _state.loanAmount!,
+      );
+      _state = _state.copyWith(
+        downPayment: derivedDown,
+        clearCalculationError: true,
+      );
+      didCalculate = calculate();
+    }
     if (!didCalculate) {
       notifyListeners();
     }
@@ -345,10 +384,42 @@ class LoanQuoteController with ChangeNotifier {
         return;
       }
     }
-    _state = value == null
-        ? _state.copyWith(clearDownPayment: true, clearCalculationError: true)
-        : _state.copyWith(downPayment: value, clearCalculationError: true);
-    final didCalculate = _calculateLoanAmountFromPrice();
+    if (value == null) {
+      _state = _state.copyWith(
+        clearDownPayment: true,
+        clearCalculationError: true,
+      );
+      notifyListeners();
+      return;
+    }
+
+    _state = _state.copyWith(downPayment: value, clearCalculationError: true);
+    bool didCalculate = false;
+    if (_state.price != null) {
+      didCalculate = _calculateLoanAmountFromPrice();
+    } else if (_state.loanAmount != null) {
+      final candidatePrice = _rawDerivedPriceFromLoanAndDownPayment(
+        loanAmount: _state.loanAmount!,
+        downPayment: value,
+      );
+      if (candidatePrice != null) {
+        final priceValidation = FinancialValidators.validatePrice(
+          candidatePrice,
+        );
+        if (!priceValidation.isValid) {
+          _state = _state.copyWith(
+            calculationError: priceValidation.errorMessage,
+          );
+          notifyListeners();
+          return;
+        }
+        _state = _state.copyWith(
+          price: candidatePrice,
+          clearCalculationError: true,
+        );
+      }
+      didCalculate = calculate();
+    }
     if (!didCalculate) {
       notifyListeners();
     }
@@ -685,6 +756,40 @@ class LoanQuoteController with ChangeNotifier {
     _manualInputOrder.remove(variable);
   }
 
+  double _deriveDownPaymentFromPriceAndLoan({
+    required double price,
+    required double loanAmount,
+  }) {
+    final diff = DecimalUtils.roundToCents(price - loanAmount);
+    if (diff <= 0) return 0.0;
+    if (diff >= 100) return diff;
+    return (diff / price) * 100;
+  }
+
+  double? _rawDerivedPriceFromLoanAndDownPayment({
+    required double loanAmount,
+    required double downPayment,
+  }) {
+    if (downPayment < 100) {
+      if (downPayment < 0 || downPayment >= 100) return null;
+      return DecimalUtils.roundToCents(loanAmount / (1 - downPayment / 100));
+    }
+    return DecimalUtils.roundToCents(loanAmount + downPayment);
+  }
+
+  double? _derivePriceFromLoanAndDownPayment({
+    required double loanAmount,
+    required double downPayment,
+  }) {
+    final derived = _rawDerivedPriceFromLoanAndDownPayment(
+      loanAmount: loanAmount,
+      downPayment: downPayment,
+    );
+    if (derived == null) return null;
+    if (!FinancialValidators.validatePrice(derived).isValid) return null;
+    return derived;
+  }
+
   bool _calculateLoanAmountFromPrice() {
     if (_state.price == null || _state.downPayment == null) {
       return false;
@@ -781,8 +886,25 @@ class LoanQuoteController with ChangeNotifier {
         notifyListeners();
         return;
       case CalcSuccess(:final value):
+        double? derivedDownPayment;
+        double? derivedPrice;
+        if (_state.price != null) {
+          if (value <= _state.price!) {
+            derivedDownPayment = _deriveDownPaymentFromPriceAndLoan(
+              price: _state.price!,
+              loanAmount: value,
+            );
+          }
+        } else if (_state.downPayment != null) {
+          derivedPrice = _derivePriceFromLoanAndDownPayment(
+            loanAmount: value,
+            downPayment: _state.downPayment!,
+          );
+        }
         _state = _state.copyWith(
           loanAmount: value,
+          downPayment: derivedDownPayment,
+          price: derivedPrice,
           clearCalculationError: true,
           presentedValue: value,
         );

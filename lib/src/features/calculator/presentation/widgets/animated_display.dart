@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:loan_ranger/src/core/utils/formatters.dart';
 import 'package:loan_ranger/src/features/calculator/application/providers/calculator_provider.dart';
+import 'package:loan_ranger/src/features/calculator/application/states/loan_quote_state.dart';
 import 'package:loan_ranger/src/theme/calculator_palette.dart';
 import 'package:provider/provider.dart';
 
@@ -13,6 +14,9 @@ typedef _DisplaySnapshot = ({
   double? termYears,
   double? displayPayment,
   PaymentDisplayMode displayMode,
+  double? price,
+  double? downPayment,
+  double? downPaymentPercentage,
   double? propertyTax,
   double? homeInsurance,
   double? mortgageInsurance,
@@ -40,6 +44,9 @@ class AnimatedDisplay extends StatelessWidget {
         termYears: p.termYears,
         displayPayment: p.displayPayment,
         displayMode: p.displayMode,
+        price: p.price,
+        downPayment: p.downPayment,
+        downPaymentPercentage: p.downPaymentPercentage,
         propertyTax: p.propertyTax,
         homeInsurance: p.homeInsurance,
         mortgageInsurance: p.mortgageInsurance,
@@ -217,56 +224,74 @@ class AnimatedDisplay extends StatelessWidget {
                 ],
               ),
 
-              // PITI Components Row - Only show if any are set
-              if (s.propertyTax != null ||
+              // Secondary & PITI Components Row - Show when any purchase/escrow field is set
+              if (s.price != null ||
+                  s.downPayment != null ||
+                  s.propertyTax != null ||
                   s.homeInsurance != null ||
                   s.mortgageInsurance != null ||
                   s.monthlyExpenses != null) ...[
                 const SizedBox(height: 4),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    if (s.propertyTax != null)
-                      _buildCompactStatusItem(
-                        context,
-                        'Tax',
-                        CurrencyFormatter.formatCompactCurrency(
-                          s.propertyTax! / 12,
-                          maxDigits: 7,
+                ExcludeSemantics(
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      if (s.price != null)
+                        _buildCompactStatusItem(
+                          context,
+                          'Price',
+                          CurrencyFormatter.formatCompactCurrency(s.price),
+                          true,
                         ),
-                        true,
-                      ),
-                    if (s.homeInsurance != null)
-                      _buildCompactStatusItem(
-                        context,
-                        'Ins',
-                        CurrencyFormatter.formatCompactCurrency(
-                          s.homeInsurance! / 12,
-                          maxDigits: 7,
+                      if (s.downPayment != null)
+                        _buildCompactStatusItem(
+                          context,
+                          'DnPmt',
+                          _formatDownPaymentCompact(s),
+                          true,
                         ),
-                        true,
-                      ),
-                    if (s.mortgageInsurance != null)
-                      _buildCompactStatusItem(
-                        context,
-                        'PMI',
-                        CurrencyFormatter.formatCompactCurrency(
-                          s.mortgageInsurance! / 12,
-                          maxDigits: 7,
+                      if (s.propertyTax != null)
+                        _buildCompactStatusItem(
+                          context,
+                          'Tax',
+                          CurrencyFormatter.formatCompactCurrency(
+                            s.propertyTax! / 12,
+                            maxDigits: 7,
+                          ),
+                          true,
                         ),
-                        true,
-                      ),
-                    if (s.monthlyExpenses != null)
-                      _buildCompactStatusItem(
-                        context,
-                        'HOA',
-                        CurrencyFormatter.formatCompactCurrency(
-                          s.monthlyExpenses,
-                          maxDigits: 7,
+                      if (s.homeInsurance != null)
+                        _buildCompactStatusItem(
+                          context,
+                          'Ins',
+                          CurrencyFormatter.formatCompactCurrency(
+                            s.homeInsurance! / 12,
+                            maxDigits: 7,
+                          ),
+                          true,
                         ),
-                        true,
-                      ),
-                  ],
+                      if (s.mortgageInsurance != null)
+                        _buildCompactStatusItem(
+                          context,
+                          'PMI',
+                          CurrencyFormatter.formatCompactCurrency(
+                            s.mortgageInsurance! / 12,
+                            maxDigits: 7,
+                          ),
+                          true,
+                        ),
+                      if (s.monthlyExpenses != null)
+                        _buildCompactStatusItem(
+                          context,
+                          'HOA',
+                          CurrencyFormatter.formatCompactCurrency(
+                            s.monthlyExpenses,
+                            maxDigits: 7,
+                          ),
+                          true,
+                        ),
+                    ],
+                  ),
                 ),
               ],
             ],
@@ -274,6 +299,27 @@ class AnimatedDisplay extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  static String _formatDownPaymentCompact(_DisplaySnapshot s) {
+    final dpDollars = LoanQuoteState.resolveDownPaymentDollars(
+      downPayment: s.downPayment,
+      price: s.price,
+      loanAmount: s.loanAmount,
+    );
+    final pct = s.downPaymentPercentage;
+    if (dpDollars != null) {
+      final compact = CurrencyFormatter.formatCompactCurrency(dpDollars);
+      if (pct != null) {
+        final pctStr = CurrencyFormatter.formatNumber(
+          pct,
+          decimals: pct == pct.roundToDouble() ? 0 : 1,
+        );
+        return '$compact ($pctStr%)';
+      }
+      return compact;
+    }
+    return CurrencyFormatter.formatPercent(s.downPayment, decimals: 1);
   }
 
   static String _labelFor(PaymentDisplayMode mode) => switch (mode) {

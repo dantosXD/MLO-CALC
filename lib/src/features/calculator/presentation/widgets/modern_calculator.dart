@@ -480,11 +480,18 @@ class _DisplayCard extends StatelessWidget {
                   ),
                   isSet: calc.displayPayment != null,
                   isInterestOnly: calc.isInterestOnly,
-                  onTap: () => _setFromDisplay(
-                    context,
-                    'Payment',
-                    (v) => calc.setPayment(value: v),
-                  ),
+                  onTap: () {
+                    final parsed = double.tryParse(display.displayValue);
+                    if (parsed != null && parsed != 0) {
+                      _setFromDisplay(
+                        context,
+                        'Payment',
+                        (v) => calc.setPayment(value: v),
+                      );
+                    } else {
+                      calc.calculate();
+                    }
+                  },
                   onLongPress: calc.payment != null
                       ? () {
                           _showChipOptions(
@@ -942,18 +949,19 @@ class _SecondaryFieldsRow extends StatelessWidget {
                 }
               : null,
         ),
-        Selector<CalculatorProvider, (double?, double?)>(
-          selector: (_, calc) => (calc.downPayment, calc.downPaymentPercentage),
+        Selector<CalculatorProvider, (double?, double?, double?)>(
+          selector: (_, calc) =>
+              (calc.downPayment, calc.downPaymentPercentage, calc.price),
           builder: (context, values, _) {
-            final (downPayment, downPaymentPct) = values;
+            final (downPayment, downPaymentPct, price) = values;
             return _RowChip(
               label: 'DnPmt',
               value: downPayment,
               // Stored value is a percent when < 100; show the dollar amount.
               valueText: downPayment != null && downPayment < 100
-                  ? (calc.price != null
+                  ? (price != null
                         ? CurrencyFormatter.formatCompactCurrency(
-                            calc.price! * downPayment / 100,
+                            price * downPayment / 100,
                           )
                         : CurrencyFormatter.formatPercent(
                             downPayment,

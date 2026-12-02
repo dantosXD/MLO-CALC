@@ -256,8 +256,11 @@ class CalculatorProvider
     super.dispose();
   }
 
-  void setLoanAmount({double? value}) =>
-      _loanQuoteController.setLoanAmount(value: value);
+  void setLoanAmount({double? value, bool syncPurchaseTriangle = true}) =>
+      _loanQuoteController.setLoanAmount(
+        value: value,
+        syncPurchaseTriangle: syncPurchaseTriangle,
+      );
 
   void setInterestRate({double? value}) =>
       _loanQuoteController.setInterestRate(value: value);
@@ -395,7 +398,7 @@ class CalculatorProvider
       termYears: termYears ?? 30,
       eligibility: eligibility,
     );
-    setLoanAmount(value: costs.totalLoan);
+    setLoanAmount(value: costs.totalLoan, syncPurchaseTriangle: false);
     setMortgageInsurance(value: costs.annualMi);
     _loanQuoteController.calculate();
   }

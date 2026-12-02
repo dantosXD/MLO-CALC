@@ -182,7 +182,7 @@ class _OptionsScreenState extends State<OptionsScreen> {
     p.setTermYears(value: _term(o));
     p.setPrice(value: m.price);
     p.setDownPayment(value: o.downPayment);
-    p.setLoanAmount(value: o.loanAmount);
+    p.setLoanAmount(value: o.loanAmount, syncPurchaseTriangle: false);
     p.setPropertyTax(value: m.annualTax);
     p.setHomeInsurance(value: m.annualInsurance);
     p.setMortgageInsurance(value: o.monthlyMi * 12);
