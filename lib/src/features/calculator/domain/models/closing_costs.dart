@@ -1,4 +1,8 @@
+import 'package:loan_ranger/src/core/utils/advanced_calculations.dart';
 import 'package:loan_ranger/src/core/utils/type_utils.dart';
+
+/// Loan Estimate page-2 sections.
+enum LeSection { a, b, c, e, f, g, h }
 
 class ClosingCosts {
   // Loan Charges
@@ -24,6 +28,8 @@ class ClosingCosts {
   final double prepaidHomeInsurance; // 12 months usually
   final double prepaidPropertyTaxes;
 
+  final double initialEscrow; // LE section G; not part of [total]
+
   // Other
   final double otherFees;
 
@@ -43,6 +49,7 @@ class ClosingCosts {
     this.prepaidInterest = 0,
     this.prepaidHomeInsurance = 0,
     this.prepaidPropertyTaxes = 0,
+    this.initialEscrow = 0,
     this.otherFees = 0,
   });
 
@@ -85,6 +92,7 @@ class ClosingCosts {
     double? prepaidInterest,
     double? prepaidHomeInsurance,
     double? prepaidPropertyTaxes,
+    double? initialEscrow,
     double? otherFees,
   }) {
     return ClosingCosts(
@@ -104,7 +112,80 @@ class ClosingCosts {
       prepaidInterest: prepaidInterest ?? this.prepaidInterest,
       prepaidHomeInsurance: prepaidHomeInsurance ?? this.prepaidHomeInsurance,
       prepaidPropertyTaxes: prepaidPropertyTaxes ?? this.prepaidPropertyTaxes,
+      initialEscrow: initialEscrow ?? this.initialEscrow,
       otherFees: otherFees ?? this.otherFees,
+    );
+  }
+
+  Map<LeSection, double> get bySection => {
+    LeSection.a: totalLoanCharges,
+    LeSection.b: totalServices,
+    LeSection.c: titleInsuranceLender + settlementFee,
+    LeSection.e: recordingFees + transferTaxes,
+    LeSection.f: totalPrepaids,
+    LeSection.g: initialEscrow,
+    LeSection.h: titleInsuranceOwner + otherFees,
+  };
+
+  /// Reg Z 1026.4 finance charges paid at closing.
+  double get prepaidFinanceCharges =>
+      totalLoanCharges + settlementFee + prepaidInterest;
+
+  double apr({
+    required double loanAmount,
+    required double interestRate,
+    required double termYears,
+  }) =>
+      // ponytail: monthly MI (and FHA UFMIP/MIP) is not in the APR payment
+      // stream; add it if MLOs compare APR against LOS output.
+      AdvancedCalculations.calculateAPR(
+        loanAmount: loanAmount,
+        interestRate: interestRate,
+        termYears: termYears,
+        loanFees: prepaidFinanceCharges,
+        points: 0,
+      );
+
+  Map<String, dynamic> toJson() => {
+    'originationFee': originationFee,
+    'discountPoints': discountPoints,
+    'processingFee': processingFee,
+    'underwritingFee': underwritingFee,
+    'appraisalFee': appraisalFee,
+    'creditReportFee': creditReportFee,
+    'floodCertificationFee': floodCertificationFee,
+    'titleInsuranceLender': titleInsuranceLender,
+    'titleInsuranceOwner': titleInsuranceOwner,
+    'settlementFee': settlementFee,
+    'recordingFees': recordingFees,
+    'transferTaxes': transferTaxes,
+    'prepaidInterest': prepaidInterest,
+    'prepaidHomeInsurance': prepaidHomeInsurance,
+    'prepaidPropertyTaxes': prepaidPropertyTaxes,
+    'initialEscrow': initialEscrow,
+    'otherFees': otherFees,
+  };
+
+  factory ClosingCosts.fromJson(Map<String, dynamic> json) {
+    double d(String k) => TypeUtils.toDouble(json[k]) ?? 0;
+    return ClosingCosts(
+      originationFee: d('originationFee'),
+      discountPoints: d('discountPoints'),
+      processingFee: d('processingFee'),
+      underwritingFee: d('underwritingFee'),
+      appraisalFee: d('appraisalFee'),
+      creditReportFee: d('creditReportFee'),
+      floodCertificationFee: d('floodCertificationFee'),
+      titleInsuranceLender: d('titleInsuranceLender'),
+      titleInsuranceOwner: d('titleInsuranceOwner'),
+      settlementFee: d('settlementFee'),
+      recordingFees: d('recordingFees'),
+      transferTaxes: d('transferTaxes'),
+      prepaidInterest: d('prepaidInterest'),
+      prepaidHomeInsurance: d('prepaidHomeInsurance'),
+      prepaidPropertyTaxes: d('prepaidPropertyTaxes'),
+      initialEscrow: d('initialEscrow'),
+      otherFees: d('otherFees'),
     );
   }
 
@@ -128,50 +209,6 @@ class ClosingCosts {
       recordingFees: 150,
       transferTaxes: 0, // Highly variable by location
       // Prepaids calculated separately usually, but we can zero them for base structure
-    );
-  }
-
-  Map<String, double> toJson() => {
-    'originationFee': originationFee,
-    'discountPoints': discountPoints,
-    'processingFee': processingFee,
-    'underwritingFee': underwritingFee,
-    'appraisalFee': appraisalFee,
-    'creditReportFee': creditReportFee,
-    'floodCertificationFee': floodCertificationFee,
-    'titleInsuranceLender': titleInsuranceLender,
-    'titleInsuranceOwner': titleInsuranceOwner,
-    'settlementFee': settlementFee,
-    'recordingFees': recordingFees,
-    'transferTaxes': transferTaxes,
-    'prepaidInterest': prepaidInterest,
-    'prepaidHomeInsurance': prepaidHomeInsurance,
-    'prepaidPropertyTaxes': prepaidPropertyTaxes,
-    'otherFees': otherFees,
-  };
-
-  factory ClosingCosts.fromJson(Map<String, dynamic> json) {
-    return ClosingCosts(
-      originationFee: TypeUtils.toDouble(json['originationFee']) ?? 0,
-      discountPoints: TypeUtils.toDouble(json['discountPoints']) ?? 0,
-      processingFee: TypeUtils.toDouble(json['processingFee']) ?? 0,
-      underwritingFee: TypeUtils.toDouble(json['underwritingFee']) ?? 0,
-      appraisalFee: TypeUtils.toDouble(json['appraisalFee']) ?? 0,
-      creditReportFee: TypeUtils.toDouble(json['creditReportFee']) ?? 0,
-      floodCertificationFee:
-          TypeUtils.toDouble(json['floodCertificationFee']) ?? 0,
-      titleInsuranceLender:
-          TypeUtils.toDouble(json['titleInsuranceLender']) ?? 0,
-      titleInsuranceOwner: TypeUtils.toDouble(json['titleInsuranceOwner']) ?? 0,
-      settlementFee: TypeUtils.toDouble(json['settlementFee']) ?? 0,
-      recordingFees: TypeUtils.toDouble(json['recordingFees']) ?? 0,
-      transferTaxes: TypeUtils.toDouble(json['transferTaxes']) ?? 0,
-      prepaidInterest: TypeUtils.toDouble(json['prepaidInterest']) ?? 0,
-      prepaidHomeInsurance:
-          TypeUtils.toDouble(json['prepaidHomeInsurance']) ?? 0,
-      prepaidPropertyTaxes:
-          TypeUtils.toDouble(json['prepaidPropertyTaxes']) ?? 0,
-      otherFees: TypeUtils.toDouble(json['otherFees']) ?? 0,
     );
   }
 }

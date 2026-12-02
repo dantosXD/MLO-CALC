@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:loan_ranger/src/core/math/government_fees.dart';
 import 'package:loan_ranger/src/core/utils/formatters.dart';
 import 'package:loan_ranger/src/features/calculator/application/providers/calculator_provider.dart';
 import 'package:loan_ranger/src/features/qualification/application/providers/qualifying_ratios_provider.dart';
@@ -256,7 +257,7 @@ class _LoanProgramEditorState extends State<LoanProgramEditor> {
                     controller: _maxLoanAmountController,
                     decoration: const InputDecoration(
                       labelText: 'Max Loan Amount',
-                      hintText: 'e.g., 766550',
+                      hintText: 'e.g., 832750',
                       border: OutlineInputBorder(),
                       prefixText: '\$ ',
                     ),
@@ -317,7 +318,7 @@ class _LoanProgramEditorState extends State<LoanProgramEditor> {
                       controller: _annualMiController,
                       decoration: const InputDecoration(
                         labelText: 'Annual MI (%)',
-                        hintText: '0.85',
+                        hintText: '0.55',
                         border: OutlineInputBorder(),
                         helperText: 'Annual MIP',
                       ),
@@ -394,7 +395,8 @@ class _LoanProgramEditorState extends State<LoanProgramEditor> {
         _housingRatioController.text = '28';
         _debtRatioController.text = '36';
         _minDownPaymentController.text = '3';
-        _maxLoanAmountController.text = '766550';
+        _maxLoanAmountController.text = LoanLimits2026.conformingBaseline
+            .toStringAsFixed(0);
         _hasMiConfig = true;
         _annualMiController.text = '0.5';
         _miCancelLtvController.text = '80';
@@ -403,10 +405,12 @@ class _LoanProgramEditorState extends State<LoanProgramEditor> {
         _housingRatioController.text = '31';
         _debtRatioController.text = '43';
         _minDownPaymentController.text = '3.5';
-        _maxLoanAmountController.text = '472030';
+        _maxLoanAmountController.text = LoanLimits2026.fhaFloor.toStringAsFixed(
+          0,
+        );
         _hasMiConfig = true;
         _upfrontMiController.text = '1.75';
-        _annualMiController.text = '0.85';
+        _annualMiController.text = '0.55';
         break;
       case LoanProgramType.va:
         _housingRatioController.text = '0';

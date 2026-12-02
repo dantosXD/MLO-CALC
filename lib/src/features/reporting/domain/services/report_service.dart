@@ -4,10 +4,11 @@ import 'package:loan_ranger/src/core/models/amortization_entry.dart';
 import 'package:loan_ranger/src/core/models/loan_parameters_read_model.dart';
 import 'package:loan_ranger/src/core/utils/formatters.dart';
 import 'package:loan_ranger/src/features/calculator/application/states/loan_quote_state.dart';
+import 'package:loan_ranger/src/features/reporting/domain/services/brand_header.dart';
+import 'package:loan_ranger/src/features/reporting/domain/services/report_theme.dart';
 import 'package:loan_ranger/src/features/settings/domain/providers/mlo_profile_provider.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
-import 'package:printing/printing.dart';
 
 class ReportService {
   static final _currency = NumberFormat.simpleCurrency();
@@ -16,24 +17,27 @@ class ReportService {
     required LoanParametersReadModel provider,
     MloProfileProvider? mloProfile,
     String? clientName,
+    BrandInfo? brand,
   }) async {
     final doc = pw.Document();
-    pw.Font? baseFont;
-    try {
-      baseFont = await PdfGoogleFonts.nunitoExtraLight();
-    } catch (_) {
-      baseFont = null;
-    }
+    final reportTheme =
+        await loadReportTheme() ??
+        pw.ThemeData.withFont(
+          base: pw.Font.helvetica(),
+          bold: pw.Font.helveticaBold(),
+        );
 
     doc.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
-        theme: pw.ThemeData.withFont(
-          base: baseFont ?? pw.Font.helvetica(),
-          bold: pw.Font.helveticaBold(),
-        ),
+        theme: reportTheme,
+        footer: brand == null ? null : (_) => buildBrandFooter(brand),
         build: (context) => [
-          _buildHeader(clientName, mloProfile),
+          brand == null
+              ? _buildHeader(clientName, mloProfile)
+              : buildBrandHeader(brand, title: 'Mortgage Loan Summary'),
+          if (brand != null && clientName != null && clientName.trim().isNotEmpty)
+            pw.Text('Prepared for: $clientName'),
           pw.SizedBox(height: 20),
           _buildLoanSummary(provider),
           pw.SizedBox(height: 20),

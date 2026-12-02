@@ -18,6 +18,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: 3.38.7
       - run: flutter pub get
       - run: dart format --set-exit-if-changed lib test
       - run: flutter analyze
@@ -31,6 +32,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: 3.38.7
       - run: flutter pub get
       - run: flutter test --tags=golden
 
@@ -42,6 +44,7 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: 3.38.7
       - run: flutter pub get
       - run: dart run tool/benchmarks/amortization_benchmark.dart
 
@@ -65,10 +68,25 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: 3.38.7
           cache: true
 
       - name: Install dependencies
         run: flutter pub get
+
+      # Release builds sign with the debug keystore (android/app/build.gradle.kts).
+      # Restore the same keystore installed copies were signed with; a fresh
+      # runner key would make every in-app update fail to install.
+      - name: Restore signing keystore
+        env:
+          DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$DEBUG_KEYSTORE_B64" ]; then
+            echo "::error::DEBUG_KEYSTORE_B64 secret is not set; refusing to publish an APK that cannot update existing installs"
+            exit 1
+          fi
+          mkdir -p ~/.android
+          echo "$DEBUG_KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
 
       - name: Determine Version
         id: version

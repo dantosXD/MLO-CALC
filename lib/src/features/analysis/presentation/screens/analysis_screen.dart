@@ -466,6 +466,7 @@ class _AnalysisScreenState extends State<AnalysisScreen> {
       final pdfData = await ReportService.generateLoanReport(
         provider: provider,
         mloProfile: mloProfile,
+        brand: mloProfile?.toBrandInfo(),
       );
       if (!context.mounted) return;
       await Printing.sharePdf(bytes: pdfData, filename: 'loan-summary.pdf');

@@ -171,7 +171,7 @@ class LoanQuoteState {
   }
 
   double get cashToClose {
-    var total = closingCosts.total;
+    var total = closingCosts.total + closingCosts.initialEscrow;
     final dpDollars = resolveDownPaymentDollars(
       downPayment: downPayment,
       price: price,
