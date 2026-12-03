@@ -388,6 +388,9 @@ class CalculatorProvider
 
   void clearHistory() => _historyController.clear();
 
+  void importHistory(List<CalculationEntry> entries, {bool replace = false}) =>
+      _historyController.importEntries(entries, replace: replace);
+
   void seedDevData() {
     _historyController.replaceFromJson(DevSeederService.generateJsonString());
   }

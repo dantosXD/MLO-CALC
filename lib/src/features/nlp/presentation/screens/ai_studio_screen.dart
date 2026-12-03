@@ -7,6 +7,7 @@ import 'package:loan_ranger/src/features/nlp/application/providers/ai_skills_pro
 import 'package:loan_ranger/src/features/nlp/application/providers/nlp_settings_provider.dart';
 import 'package:loan_ranger/src/features/nlp/domain/models/ai_model_config.dart';
 import 'package:loan_ranger/src/features/nlp/domain/models/ai_skill.dart';
+import 'package:loan_ranger/src/features/nlp/presentation/screens/ai_agent_screen.dart';
 import 'package:loan_ranger/src/features/settings/domain/providers/mlo_profile_provider.dart';
 import 'package:provider/provider.dart';
 import 'package:share_plus/share_plus.dart';
@@ -30,9 +31,9 @@ class _AiStudioScreenState extends State<AiStudioScreen>
   void initState() {
     super.initState();
     _tabController = TabController(
-      length: 3,
+      length: 4,
       vsync: this,
-      initialIndex: widget.initialTabIndex.clamp(0, 2),
+      initialIndex: widget.initialTabIndex.clamp(0, 3),
     );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -131,6 +132,7 @@ class _AiStudioScreenState extends State<AiStudioScreen>
             Tab(icon: Icon(Icons.psychology_outlined), text: 'Skills'),
             Tab(icon: Icon(Icons.science_outlined), text: 'Prompt Lab'),
             Tab(icon: Icon(Icons.history), text: 'History'),
+            Tab(icon: Icon(Icons.smart_toy_outlined), text: 'Agent'),
           ],
         ),
       ),
@@ -179,6 +181,7 @@ class _AiStudioScreenState extends State<AiStudioScreen>
               }
             },
           ),
+          const AiAgentChatView(embedded: true),
         ],
       ),
     );

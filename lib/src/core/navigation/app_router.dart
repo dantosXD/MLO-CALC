@@ -159,6 +159,10 @@ class AppRouter extends ChangeNotifier {
     return openFeatureById(FeatureCatalog.loanProgramsId);
   }
 
+  Future<void> openAiAgent() {
+    return openFeatureById(FeatureCatalog.aiAgentId);
+  }
+
   Future<void> openRentVsBuy() {
     return openFeatureById(FeatureCatalog.rentVsBuyId);
   }

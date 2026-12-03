@@ -31,6 +31,10 @@ class LoanProgramsProvider with ChangeNotifier {
   /// Only custom programs
   List<LoanProgram> get customPrograms => _customPrograms;
 
+  /// User-modified built-in program overrides
+  List<LoanProgram> get builtInOverrides =>
+      List<LoanProgram>.unmodifiable(_builtInOverrides.values);
+
   /// Whether a built-in program has user-modified figures
   bool isBuiltInModified(String id) => _builtInOverrides.containsKey(id);
 
@@ -330,5 +334,47 @@ class LoanProgramsProvider with ChangeNotifier {
               p.description.toLowerCase().contains(q),
         )
         .toList();
+  }
+
+  /// Imports built-in overrides, custom programs, and optional selection.
+  Future<void> importPrograms({
+    required List<LoanProgram> builtInOverrides,
+    required List<LoanProgram> customPrograms,
+    String? selectedProgramId,
+    bool replace = false,
+  }) async {
+    if (replace) {
+      _builtInOverrides = <String, LoanProgram>{};
+      _customPrograms = <LoanProgram>[];
+    }
+
+    for (final p in builtInOverrides) {
+      if (DefaultLoanPrograms.findDefaultById(p.id) != null) {
+        _builtInOverrides[p.id] = p.copyWith(isBuiltIn: true);
+      }
+    }
+
+    final customById = <String, LoanProgram>{
+      for (final p in _customPrograms) p.id: p,
+    };
+    for (final p in customPrograms) {
+      if (DefaultLoanPrograms.findDefaultById(p.id) == null) {
+        customById[p.id] = p.copyWith(isBuiltIn: false);
+      }
+    }
+    _customPrograms = customById.values.toList();
+
+    await _saveBuiltInOverrides();
+    await _savePrograms();
+
+    if (selectedProgramId != null && selectedProgramId.isNotEmpty) {
+      final target = getById(selectedProgramId);
+      if (target != null) {
+        _selectedProgram = target;
+        await _saveSelectedProgram();
+      }
+    }
+    _selectedProgram ??= builtInPrograms.first;
+    notifyListeners();
   }
 }

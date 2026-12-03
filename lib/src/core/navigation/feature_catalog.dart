@@ -7,6 +7,7 @@ import 'package:loan_ranger/src/features/help/presentation/screens/help_screen.d
 import 'package:loan_ranger/src/features/history/presentation/screens/history_screen.dart';
 import 'package:loan_ranger/src/features/income/presentation/screens/income_screen.dart';
 import 'package:loan_ranger/src/features/loan_programs/presentation/screens/loan_programs_screen.dart';
+import 'package:loan_ranger/src/features/nlp/presentation/screens/ai_agent_screen.dart';
 import 'package:loan_ranger/src/features/nlp/presentation/screens/ai_studio_screen.dart';
 import 'package:loan_ranger/src/features/options/presentation/screens/options_screen.dart';
 import 'package:loan_ranger/src/features/qualification/presentation/screens/qualification_screen.dart';
@@ -67,6 +68,7 @@ class FeatureCatalog {
   static const String secondLienId = 'second_lien';
   static const String incomeId = 'income';
   static const String optionsId = 'options';
+  static const String aiAgentId = 'ai_agent';
   static const String aiStudioId = 'ai_studio';
   static const String helpId = 'help';
 
@@ -202,6 +204,18 @@ class FeatureCatalog {
       icon: const Icon(Icons.view_column_outlined),
       selectedIcon: const Icon(Icons.view_column),
       builder: (_) => const OptionsScreen(),
+      pinned: true,
+    ),
+    FeatureCatalogEntry(
+      id: aiAgentId,
+      title: 'AI Agent',
+      analyticsName: 'AI Agent',
+      category: 'AI & Skills',
+      description:
+          'Chat with an autonomous AI agent or upload rate-sheet images to configure the entire app.',
+      icon: const Icon(Icons.smart_toy_outlined),
+      selectedIcon: const Icon(Icons.smart_toy),
+      builder: (_) => const AiAgentScreen(),
       pinned: true,
     ),
     FeatureCatalogEntry(

@@ -22,6 +22,9 @@ class ShareTemplatesProvider with ChangeNotifier {
   List<ShareTemplate> get customTemplates =>
       List<ShareTemplate>.unmodifiable(_customTemplates);
 
+  Map<ShareChannel, String> get selectedTemplateIds =>
+      Map<ShareChannel, String>.unmodifiable(_selectedTemplateIds);
+
   List<ShareTemplate> get allTemplates {
     return List<ShareTemplate>.unmodifiable(<ShareTemplate>[
       ..._defaultTemplates,
@@ -158,6 +161,48 @@ class ShareTemplatesProvider with ChangeNotifier {
 
       notifyListeners();
     } catch (_) {}
+  }
+
+  Future<void> importTemplates({
+    required List<ShareTemplate> customTemplates,
+    required Map<ShareChannel, String> selectedByChannel,
+    bool replace = false,
+  }) async {
+    if (replace) {
+      _customTemplates.clear();
+      _selectedTemplateIds.clear();
+    }
+
+    final byId = <String, ShareTemplate>{
+      for (final t in _customTemplates) t.id: t,
+    };
+    for (final t in customTemplates) {
+      byId[t.id] = t.copyWith(isDefault: false);
+    }
+    _customTemplates
+      ..clear()
+      ..addAll(byId.values);
+
+    await _persistCustomTemplates();
+    await _preferences.load();
+
+    if (replace) {
+      for (final channel in ShareChannel.values) {
+        await _preferences.remove('$_selectedTemplateKeyPrefix${channel.name}');
+      }
+    }
+
+    for (final entry in selectedByChannel.entries) {
+      if (allTemplates.any((t) => t.id == entry.value)) {
+        _selectedTemplateIds[entry.key] = entry.value;
+        await _preferences.setString(
+          '$_selectedTemplateKeyPrefix${entry.key.name}',
+          entry.value,
+        );
+      }
+    }
+
+    notifyListeners();
   }
 
   Future<void> _persistCustomTemplates() async {

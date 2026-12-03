@@ -33,6 +33,9 @@ class AiSkillsProvider with ChangeNotifier {
 
   List<AiSkill> get customSkills => List<AiSkill>.unmodifiable(_customSkills);
 
+  List<AiSkill> get builtInOverrides =>
+      List<AiSkill>.unmodifiable(_builtInOverrides.values);
+
   List<AiSkill> get allSkills {
     final combined = <AiSkill>[...builtInSkills, ..._customSkills];
     combined.sort((a, b) {
@@ -348,6 +351,54 @@ class AiSkillsProvider with ChangeNotifier {
   Future<void> clearRunHistory() async {
     _recentRuns = <AiSkillRunRecord>[];
     await _persistRuns();
+    notifyListeners();
+  }
+
+  Future<void> importSkills({
+    required List<AiSkill> builtInOverrides,
+    required List<AiSkill> customSkills,
+    List<AiSkillRunRecord>? recentRuns,
+    bool replace = false,
+  }) async {
+    if (replace) {
+      _builtInOverrides = <String, AiSkill>{};
+      _customSkills = <AiSkill>[];
+      if (recentRuns != null) {
+        _recentRuns = <AiSkillRunRecord>[];
+      }
+    }
+
+    for (final skill in builtInOverrides) {
+      if (DefaultAiSkills.findDefaultById(skill.id) != null) {
+        _builtInOverrides[skill.id] = skill.copyWith(isBuiltIn: true);
+      }
+    }
+
+    final customById = <String, AiSkill>{
+      for (final s in _customSkills) s.id: s,
+    };
+    for (final skill in customSkills) {
+      if (DefaultAiSkills.findDefaultById(skill.id) == null) {
+        customById[skill.id] = skill.copyWith(isBuiltIn: false);
+      }
+    }
+    _customSkills = customById.values.toList();
+
+    if (recentRuns != null) {
+      final runsById = <String, AiSkillRunRecord>{
+        for (final r in _recentRuns) r.id: r,
+      };
+      for (final run in recentRuns) {
+        runsById[run.id] = run;
+      }
+      final mergedRuns = runsById.values.toList()
+        ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+      _recentRuns = mergedRuns.take(_maxRecentRuns).toList();
+      await _persistRuns();
+    }
+
+    await _persistBuiltInOverrides();
+    await _persistCustomSkills();
     notifyListeners();
   }
 

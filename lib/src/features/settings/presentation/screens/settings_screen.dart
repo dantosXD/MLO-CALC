@@ -1,14 +1,24 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:loan_ranger/src/core/di/service_locator.dart';
+import 'package:loan_ranger/src/core/persistence/preference_store.dart';
 import 'package:loan_ranger/src/core/theme/theme_provider.dart';
+import 'package:loan_ranger/src/core/utils/unit_conversion.dart';
+import 'package:loan_ranger/src/features/arm/domain/services/arm_preset_service.dart';
 import 'package:loan_ranger/src/features/calculator/application/providers/calculator_provider.dart';
 import 'package:loan_ranger/src/features/calculator/application/providers/layout_preference_provider.dart';
 import 'package:loan_ranger/src/features/help/presentation/screens/help_screen.dart';
+import 'package:loan_ranger/src/features/loan_programs/application/providers/loan_programs_provider.dart';
 import 'package:loan_ranger/src/features/nlp/application/providers/ai_skills_provider.dart';
 import 'package:loan_ranger/src/features/nlp/application/providers/nlp_settings_provider.dart';
 import 'package:loan_ranger/src/features/nlp/domain/models/ai_model_config.dart';
+import 'package:loan_ranger/src/features/nlp/presentation/screens/ai_agent_screen.dart';
 import 'package:loan_ranger/src/features/nlp/presentation/screens/ai_studio_screen.dart';
+import 'package:loan_ranger/src/features/qualification/application/providers/qualifying_ratios_provider.dart';
 import 'package:loan_ranger/src/features/settings/domain/providers/mlo_profile_provider.dart';
+import 'package:loan_ranger/src/features/settings/domain/services/app_backup_service.dart';
+import 'package:loan_ranger/src/features/settings/presentation/dialogs/backup_dialogs.dart';
+import 'package:loan_ranger/src/features/share/application/providers/share_templates_provider.dart';
 import 'package:loan_ranger/src/features/updater/application/providers/update_notifier.dart';
 import 'package:loan_ranger/src/features/updater/presentation/widgets/update_dialog.dart';
 import 'package:provider/provider.dart';
@@ -34,6 +44,8 @@ class SettingsScreen extends StatelessWidget {
           const _CalculatorLayoutSection(),
           const Divider(height: 32),
           const _AiVoiceSection(),
+          const Divider(height: 32),
+          const _BackupExportImportSection(),
           const Divider(height: 32),
           const _HelpSupportSection(),
           const Divider(height: 32),
@@ -111,14 +123,12 @@ class _MloProfileSectionState extends State<_MloProfileSection> {
   final _applyCtrl = TextEditingController();
   final _logoUrlCtrl = TextEditingController();
   bool _dirty = false;
-  bool _initialized = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_initialized) return;
-    _initialized = true;
-    final p = context.read<MloProfileProvider>();
+    final p = context.watch<MloProfileProvider>();
+    if (_dirty) return;
     _nameCtrl.text = p.mloName;
     _nmlsCtrl.text = p.mloNmls;
     _companyCtrl.text = p.mloCompany;
@@ -315,14 +325,13 @@ class _DisclaimerSection extends StatefulWidget {
 class _DisclaimerSectionState extends State<_DisclaimerSection> {
   final _ctrl = TextEditingController();
   bool _dirty = false;
-  bool _initialized = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_initialized) return;
-    _initialized = true;
-    _ctrl.text = context.read<MloProfileProvider>().disclaimerText;
+    final p = context.watch<MloProfileProvider>();
+    if (_dirty) return;
+    _ctrl.text = p.disclaimerText;
   }
 
   @override
@@ -406,14 +415,12 @@ class _CalculatorDefaultsSectionState
   final _taxCtrl = TextEditingController();
   final _insCtrl = TextEditingController();
   bool _dirty = false;
-  bool _initialized = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_initialized) return;
-    _initialized = true;
-    final p = context.read<MloProfileProvider>();
+    final p = context.watch<MloProfileProvider>();
+    if (_dirty) return;
     _rateCtrl.text = p.defaultInterestRate?.toString() ?? '';
     _termCtrl.text = p.defaultTermYears?.toString() ?? '';
     _downCtrl.text = p.defaultDownPaymentPct?.toString() ?? '';
@@ -798,6 +805,17 @@ class _AiVoiceSection extends StatelessWidget {
           onTap: () => _showModelPickerSheet(context),
         ),
         ListTile(
+          leading: const Icon(Icons.auto_awesome_outlined),
+          title: const Text('AI Agent Chat'),
+          subtitle: const Text(
+            'Upload rate-sheet images or chat to configure programs, templates, skills & settings',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute(builder: (_) => const AiAgentScreen())),
+        ),
+        ListTile(
           leading: const Icon(Icons.psychology_alt_outlined),
           title: const Text('AI Studio & Agent Skills'),
           subtitle: Text(
@@ -925,6 +943,19 @@ class _AiVoiceSection extends StatelessWidget {
           trailing: const Icon(Icons.chevron_right),
           onTap: () => _editGlobalPrompt(context, settings),
         ),
+        ListTile(
+          leading: const Icon(Icons.hub_outlined),
+          title: const Text('AG-UI Server Endpoint (Optional)'),
+          subtitle: Text(
+            config.agUiEndpointUrl.trim().isEmpty
+                ? 'Built-in Gemini AG-UI Runtime'
+                : config.agUiEndpointUrl.trim(),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => _editAgUiEndpoint(context, settings),
+        ),
         ExpansionTile(
           leading: const Icon(Icons.toggle_on_outlined),
           title: const Text('Enabled AI Features'),
@@ -932,6 +963,20 @@ class _AiVoiceSection extends StatelessWidget {
             'Toggle online AI per mortgage assistant workflow',
           ),
           children: [
+            SwitchListTile(
+              title: const Text('AG-UI Live Event Streaming'),
+              value: config.enableAgUiStreaming,
+              onChanged: (v) => settings.updateModelConfig(
+                config.copyWith(enableAgUiStreaming: v),
+              ),
+            ),
+            SwitchListTile(
+              title: const Text('A2UI Interactive Surfaces'),
+              value: config.enableA2UiSurfaces,
+              onChanged: (v) => settings.updateModelConfig(
+                config.copyWith(enableA2UiSurfaces: v),
+              ),
+            ),
             SwitchListTile(
               title: const Text('Voice & Natural Language Input'),
               value: config.enableVoiceNlp,
@@ -1057,6 +1102,63 @@ class _AiVoiceSection extends StatelessWidget {
     if (saved == null) return;
     await settings.updateModelConfig(
       settings.modelConfig.copyWith(globalSystemPrompt: saved),
+    );
+  }
+
+  Future<void> _editAgUiEndpoint(
+    BuildContext context,
+    NlpSettingsProvider settings,
+  ) async {
+    final controller = TextEditingController(
+      text: settings.modelConfig.agUiEndpointUrl,
+    );
+    final saved = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('AG-UI Server Endpoint'),
+        content: TextField(
+          controller: controller,
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(
+            hintText:
+                'https://agent.example.com/ag-ui (leave blank for built-in)',
+            border: OutlineInputBorder(),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(''),
+            child: const Text('Use Built-In'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(controller.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (saved == null) return;
+    if (saved.isNotEmpty) {
+      final parsed = Uri.tryParse(saved);
+      if (parsed == null ||
+          (!parsed.isScheme('http') && !parsed.isScheme('https')) ||
+          parsed.host.isEmpty) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Enter a valid http:// or https:// endpoint URL.'),
+          ),
+        );
+        return;
+      }
+    }
+    await settings.updateModelConfig(
+      settings.modelConfig.copyWith(agUiEndpointUrl: saved),
     );
   }
 }
@@ -1502,6 +1604,75 @@ class _DevSectionState extends State<_DevSection> {
                 },
               ),
             ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ─── Backup, Export & Import ───────────────────────────────────────────────
+
+class _BackupExportImportSection extends StatelessWidget {
+  const _BackupExportImportSection();
+
+  AppBackupService _buildService(BuildContext context) {
+    return AppBackupService(
+      mloProfile: context.read<MloProfileProvider>(),
+      theme: context.read<ThemeProvider>(),
+      layout: context.read<LayoutPreferenceProvider>(),
+      units: context.read<UnitConversionProvider>(),
+      ratios: context.read<QualifyingRatiosProvider>(),
+      loanPrograms: context.read<LoanProgramsProvider>(),
+      shareTemplates: context.read<ShareTemplatesProvider>(),
+      nlpSettings: context.read<NlpSettingsProvider>(),
+      aiSkills: context.read<AiSkillsProvider>(),
+      calculator: context.read<CalculatorProvider>(),
+      preferenceStore: serviceLocator<PreferenceStore>(),
+      armPresetStorage: serviceLocator<ArmPresetStorage>(),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _SectionHeader(
+          'Backup, Export & Import',
+          subtitle:
+              'Export or restore your MLO profile, settings, presets, and history in JSON or YAML.',
+        ),
+        ListTile(
+          key: const Key('settings_export_backup_tile'),
+          leading: Icon(
+            Icons.download_outlined,
+            color: Theme.of(context).colorScheme.primary,
+          ),
+          title: const Text('Export Settings & History (JSON / YAML)'),
+          subtitle: const Text(
+            'Download, save, share, or copy your profile, configurations, and history',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => ExportBackupDialog.show(
+            context,
+            backupService: _buildService(context),
+          ),
+        ),
+        ListTile(
+          key: const Key('settings_import_backup_tile'),
+          leading: Icon(
+            Icons.upload_file_outlined,
+            color: Theme.of(context).colorScheme.primary,
+          ),
+          title: const Text('Import / Upload Backup'),
+          subtitle: const Text(
+            'Upload a .json or .yaml backup file or paste exported data to restore',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => ImportBackupDialog.show(
+            context,
+            backupService: _buildService(context),
           ),
         ),
       ],

@@ -179,4 +179,41 @@ class QualifyingRatiosProvider with ChangeNotifier {
     final matches = allRatios.where((r) => r.id == id);
     return matches.isEmpty ? null : matches.first;
   }
+
+  /// Imports custom ratios and optional selection from a backup bundle.
+  Future<void> importRatios({
+    required List<QualifyingRatio> customRatios,
+    String? selectedRatioId,
+    bool replace = false,
+  }) async {
+    if (replace) {
+      _customRatios = customRatios
+          .map((r) => r.copyWith(isBuiltIn: false))
+          .toList();
+    } else {
+      final byId = <String, QualifyingRatio>{
+        for (final r in _customRatios) r.id: r,
+      };
+      for (final r in customRatios) {
+        byId[r.id] = r.copyWith(isBuiltIn: false);
+      }
+      _customRatios = byId.values.toList();
+    }
+
+    await _saveRatios();
+
+    if (selectedRatioId != null && selectedRatioId.isNotEmpty) {
+      final target = getRatioById(selectedRatioId);
+      if (target != null) {
+        await selectRatio(target);
+        return;
+      }
+    }
+
+    if (_selectedRatio == null || getRatioById(_selectedRatio!.id) == null) {
+      await selectRatio(builtInRatios.first);
+    } else {
+      notifyListeners();
+    }
+  }
 }

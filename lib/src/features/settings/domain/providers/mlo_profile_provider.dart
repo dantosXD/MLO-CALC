@@ -207,6 +207,16 @@ class MloProfileProvider with ChangeNotifier {
     await _prefs.setString(_keyAccentColor, colorValue.toString());
   }
 
+  Future<void> setLogoBytesBase64(String base64) async {
+    logoBytesBase64 = base64;
+    notifyListeners();
+    if (base64.isEmpty) {
+      await _prefs.remove(_keyLogoB64);
+    } else {
+      await _prefs.setString(_keyLogoB64, base64);
+    }
+  }
+
   Future<void> _saveOptionalDouble(String key, double? value) async {
     if (value != null) {
       await _prefs.setDouble(key, value);

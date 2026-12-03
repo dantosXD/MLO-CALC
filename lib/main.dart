@@ -12,6 +12,7 @@ import 'package:loan_ranger/src/core/services/connectivity_service.dart';
 import 'package:loan_ranger/src/core/theme/theme_provider.dart';
 import 'package:loan_ranger/src/core/utils/formatters.dart';
 import 'package:loan_ranger/src/core/utils/unit_conversion.dart';
+import 'package:loan_ranger/src/features/arm/domain/services/arm_preset_service.dart';
 import 'package:loan_ranger/src/features/calculator/application/controllers/amortization_controller.dart';
 import 'package:loan_ranger/src/features/calculator/application/controllers/history_controller.dart';
 import 'package:loan_ranger/src/features/calculator/application/controllers/loan_quote_controller.dart';
@@ -28,12 +29,15 @@ import 'package:loan_ranger/src/features/calculator/presentation/widgets/nlp_bot
 import 'package:loan_ranger/src/features/comparison/application/providers/comparison_provider.dart';
 import 'package:loan_ranger/src/features/help/presentation/screens/help_screen.dart';
 import 'package:loan_ranger/src/features/loan_programs/application/providers/loan_programs_provider.dart';
+import 'package:loan_ranger/src/features/nlp/application/providers/ai_agent_provider.dart';
 import 'package:loan_ranger/src/features/nlp/application/providers/ai_skills_provider.dart';
 import 'package:loan_ranger/src/features/nlp/application/providers/nlp_settings_provider.dart';
+import 'package:loan_ranger/src/features/nlp/domain/services/ai_agent_tool_executor.dart';
 import 'package:loan_ranger/src/features/nlp/domain/services/nlp_cache_service.dart';
 import 'package:loan_ranger/src/features/nlp/domain/services/nlp_calculator_service.dart';
 import 'package:loan_ranger/src/features/qualification/application/providers/qualifying_ratios_provider.dart';
 import 'package:loan_ranger/src/features/settings/domain/providers/mlo_profile_provider.dart';
+import 'package:loan_ranger/src/features/settings/domain/services/app_backup_service.dart';
 import 'package:loan_ranger/src/features/share/application/providers/share_templates_provider.dart';
 import 'package:loan_ranger/src/features/share/domain/models/quote_share_data.dart';
 import 'package:loan_ranger/src/features/share/domain/models/shared_calculator_link.dart';
@@ -131,6 +135,57 @@ List<SingleChildWidget> buildAppProviders() => [
   ),
   ChangeNotifierProvider(
     create: (_) => UpdateNotifier(service: serviceLocator<UpdateService>()),
+  ),
+  ChangeNotifierProvider(
+    create: (context) {
+      final prefs = serviceLocator<PreferenceStore>();
+      final armStorage = serviceLocator<ArmPresetStorage>();
+      final mloProfile = context.read<MloProfileProvider>();
+      final theme = context.read<ThemeProvider>();
+      final layout = context.read<LayoutPreferenceProvider>();
+      final units = context.read<UnitConversionProvider>();
+      final ratios = context.read<QualifyingRatiosProvider>();
+      final loanPrograms = context.read<LoanProgramsProvider>();
+      final shareTemplates = context.read<ShareTemplatesProvider>();
+      final nlpSettings = context.read<NlpSettingsProvider>();
+      final aiSkills = context.read<AiSkillsProvider>();
+      final calculator = context.read<CalculatorProvider>();
+      final router = context.read<AppRouter>();
+      return AiAgentProvider(
+        nlpService: serviceLocator<NLPCalculatorService>(),
+        nlpSettings: nlpSettings,
+        toolExecutor: AiAgentToolExecutor(
+          mloProfile: mloProfile,
+          theme: theme,
+          layout: layout,
+          units: units,
+          ratios: ratios,
+          loanPrograms: loanPrograms,
+          shareTemplates: shareTemplates,
+          nlpSettings: nlpSettings,
+          aiSkills: aiSkills,
+          calculator: calculator,
+          preferenceStore: prefs,
+          armPresetStorage: armStorage,
+          router: router,
+        ),
+        backupService: AppBackupService(
+          mloProfile: mloProfile,
+          theme: theme,
+          layout: layout,
+          units: units,
+          ratios: ratios,
+          loanPrograms: loanPrograms,
+          shareTemplates: shareTemplates,
+          nlpSettings: nlpSettings,
+          aiSkills: aiSkills,
+          calculator: calculator,
+          preferenceStore: prefs,
+          armPresetStorage: armStorage,
+        ),
+        preferenceStore: prefs,
+      );
+    },
   ),
 ];
 
@@ -497,6 +552,7 @@ class _AppBarActions extends StatelessWidget {
       ).push(MaterialPageRoute<void>(builder: (_) => const HelpScreen()));
     }
 
+    final actionDensity = compact ? VisualDensity.compact : null;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -507,16 +563,25 @@ class _AppBarActions extends StatelessWidget {
           ),
         IconButton(
           icon: const Icon(Icons.ios_share),
+          visualDensity: actionDensity,
           onPressed: isCalculatorTab ? openShareQuote : null,
           tooltip: 'Share quote',
         ),
         IconButton(
+          icon: const Icon(Icons.auto_awesome),
+          visualDensity: actionDensity,
+          onPressed: () => onFeatureById(FeatureCatalog.aiAgentId),
+          tooltip: 'AI Agent',
+        ),
+        IconButton(
           icon: const Icon(Icons.mic_outlined),
+          visualDensity: actionDensity,
           onPressed: showNlp,
           tooltip: 'Voice/Text input',
         ),
         IconButton(
           icon: const Icon(Icons.help_outline),
+          visualDensity: actionDensity,
           onPressed: openHelp,
           tooltip: 'How-To & FAQs',
         ),
@@ -525,6 +590,9 @@ class _AppBarActions extends StatelessWidget {
           tooltip: 'More',
           onSelected: (value) {
             switch (value) {
+              case 'ai_agent':
+                onFeatureById(FeatureCatalog.aiAgentId);
+                break;
               case 'settings':
                 context.read<AppRouter>().openSettings();
                 break;
@@ -546,6 +614,14 @@ class _AppBarActions extends StatelessWidget {
             }
           },
           itemBuilder: (context) => [
+            const PopupMenuItem(
+              value: 'ai_agent',
+              child: ListTile(
+                leading: Icon(Icons.smart_toy_outlined),
+                title: Text('AI Agent'),
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
             const PopupMenuItem(
               value: 'ai_studio',
               child: ListTile(

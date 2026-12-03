@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../../features/calculator/application/providers/calculator_provider.dart';
 import '../../features/calculator/application/providers/layout_preference_provider.dart';
 import '../../features/loan_programs/application/providers/loan_programs_provider.dart';
+import '../../features/nlp/application/providers/ai_agent_provider.dart';
 import '../../features/nlp/application/providers/ai_skills_provider.dart';
 import '../../features/nlp/application/providers/nlp_settings_provider.dart';
 import '../../features/qualification/application/providers/qualifying_ratios_provider.dart';
@@ -63,6 +64,7 @@ class _AppBootstrapGateState extends State<AppBootstrapGate> {
       final templates = context.read<ShareTemplatesProvider>();
       final nlp = context.read<NlpSettingsProvider>();
       final skills = context.read<AiSkillsProvider>();
+      final agent = Provider.of<AiAgentProvider?>(context, listen: false);
       final mloProfile = context.read<MloProfileProvider>();
       final theme = context.read<ThemeProvider>();
       final updater = context.read<UpdateNotifier>();
@@ -82,6 +84,7 @@ class _AppBootstrapGateState extends State<AppBootstrapGate> {
         templates.load(),
         nlp.load(),
         skills.load(),
+        if (agent != null) agent.load(),
         mloProfile.load(),
         theme.load(),
       ]);

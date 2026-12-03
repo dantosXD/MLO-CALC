@@ -82,5 +82,34 @@ class HistoryController with ChangeNotifier {
     notifyListeners();
   }
 
+  void importEntries(List<CalculationEntry> entries, {bool replace = false}) {
+    if (replace) {
+      _history.clearAll();
+      final sorted = List<CalculationEntry>.from(entries)
+        ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+      for (final entry
+          in sorted.take(CalculationHistory.maxEntries).toList().reversed) {
+        _history.addEntry(entry);
+      }
+      notifyListeners();
+      return;
+    }
+
+    final byId = <String, CalculationEntry>{
+      for (final existing in _history.entries) existing.id: existing,
+    };
+    for (final incoming in entries) {
+      byId[incoming.id] = incoming;
+    }
+    final merged = byId.values.toList()
+      ..sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    _history.clearAll();
+    for (final entry
+        in merged.take(CalculationHistory.maxEntries).toList().reversed) {
+      _history.addEntry(entry);
+    }
+    notifyListeners();
+  }
+
   String toJsonString() => _history.toJsonString();
 }

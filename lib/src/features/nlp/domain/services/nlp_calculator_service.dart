@@ -4,6 +4,7 @@ import 'dart:developer' as developer;
 
 import 'package:http/http.dart' as http;
 import 'package:loan_ranger/src/core/utils/type_utils.dart';
+import 'package:loan_ranger/src/features/nlp/domain/models/ai_agent_models.dart';
 import 'package:loan_ranger/src/features/nlp/domain/models/ai_model_config.dart';
 import 'package:loan_ranger/src/features/nlp/domain/models/ai_skill.dart';
 import 'package:uuid/uuid.dart';
@@ -196,6 +197,412 @@ class NLPCalculatorService {
       throw const FormatException('Gemini returned an empty response.');
     }
     return parsed;
+  }
+
+  /// Multi-turn multimodal + function-calling Gemini request for the AI Agent.
+  ///
+  /// Preserves [AiAgentModelTurn.rawContent] verbatim (including `thought` and
+  /// `thoughtSignature` parts required by Gemini 2.5+ models on follow-up turns)
+  /// and deliberately omits `responseMimeType` and `google_search` tools, which
+  /// cannot be combined with `functionDeclarations` on Gemini endpoints.
+  Future<AiAgentModelTurn> generateAgentTurn({
+    required List<Map<String, dynamic>> contents,
+    required List<Map<String, dynamic>> functionDeclarations,
+    String? systemPrompt,
+    String? modelIdOverride,
+    double? temperatureOverride,
+    int? maxOutputTokensOverride,
+    AiThinkingLevel? thinkingLevelOverride,
+    String? apiKeyOverride,
+  }) async {
+    final req = _prepareAgentRequest(
+      contents: contents,
+      functionDeclarations: functionDeclarations,
+      systemPrompt: systemPrompt,
+      modelIdOverride: modelIdOverride,
+      temperatureOverride: temperatureOverride,
+      maxOutputTokensOverride: maxOutputTokensOverride,
+      thinkingLevelOverride: thinkingLevelOverride,
+      apiKeyOverride: apiKeyOverride,
+      action: 'generateContent',
+    );
+
+    var response = await _httpClient
+        .post(
+          req.uri,
+          headers: req.headers,
+          body: jsonEncode(req.payload(includeThinking: req.thinkingEnabled)),
+        )
+        .timeout(const Duration(seconds: 60));
+
+    if (response.statusCode == 400 && req.thinkingEnabled) {
+      developer.log(
+        'Model ${req.modelId} returned 400 with thinkingConfig; retrying without thinking.',
+        name: 'NLPCalculatorService',
+      );
+      response = await _httpClient
+          .post(
+            req.uri,
+            headers: req.headers,
+            body: jsonEncode(req.payload(includeThinking: false)),
+          )
+          .timeout(const Duration(seconds: 60));
+    }
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw HttpExceptionMessage(
+        'Gemini API error (${response.statusCode}): ${response.body}',
+      );
+    }
+
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Unexpected response structure from Gemini');
+    }
+
+    return _parseAgentTurnResponse(decoded, req.modelId);
+  }
+
+  /// Streams a multi-turn Gemini agent turn via SSE (`streamGenerateContent?alt=sse`),
+  /// invoking [onTextDelta] incrementally as non-thought text chunks arrive.
+  /// Gracefully handles non-SSE JSON responses as a single-chunk fallback.
+  Future<AiAgentModelTurn> streamAgentTurn({
+    required List<Map<String, dynamic>> contents,
+    required List<Map<String, dynamic>> functionDeclarations,
+    void Function(String textDelta)? onTextDelta,
+    String? systemPrompt,
+    String? modelIdOverride,
+    double? temperatureOverride,
+    int? maxOutputTokensOverride,
+    AiThinkingLevel? thinkingLevelOverride,
+    String? apiKeyOverride,
+  }) async {
+    final req = _prepareAgentRequest(
+      contents: contents,
+      functionDeclarations: functionDeclarations,
+      systemPrompt: systemPrompt,
+      modelIdOverride: modelIdOverride,
+      temperatureOverride: temperatureOverride,
+      maxOutputTokensOverride: maxOutputTokensOverride,
+      thinkingLevelOverride: thinkingLevelOverride,
+      apiKeyOverride: apiKeyOverride,
+      action: 'streamGenerateContent?alt=sse',
+    );
+
+    Future<http.StreamedResponse> sendWith({required bool includeThinking}) {
+      final request = http.Request('POST', req.uri)
+        ..headers.addAll(<String, String>{
+          ...req.headers,
+          'Accept': 'text/event-stream',
+        })
+        ..body = jsonEncode(req.payload(includeThinking: includeThinking));
+      return _httpClient.send(request).timeout(const Duration(seconds: 60));
+    }
+
+    var streamed = await sendWith(includeThinking: req.thinkingEnabled);
+    if (streamed.statusCode == 400 && req.thinkingEnabled) {
+      await streamed.stream.drain<void>();
+      developer.log(
+        'Streaming model ${req.modelId} returned 400 with thinkingConfig; retrying without thinking.',
+        name: 'NLPCalculatorService',
+      );
+      streamed = await sendWith(includeThinking: false);
+    }
+
+    if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
+      final errBody = await streamed.stream.bytesToString();
+      throw HttpExceptionMessage(
+        'Gemini API error (${streamed.statusCode}): $errBody',
+      );
+    }
+
+    final contentType = (streamed.headers['content-type'] ?? '').toLowerCase();
+    if (contentType.contains('text/event-stream')) {
+      return _consumeGeminiSseStream(
+        streamed.stream,
+        modelId: req.modelId,
+        onTextDelta: onTextDelta,
+      );
+    }
+
+    final rawBody = await streamed.stream.bytesToString();
+    final trimmed = rawBody.trimLeft();
+    if (trimmed.startsWith('data:')) {
+      return _consumeGeminiSseStream(
+        Stream<List<int>>.value(utf8.encode(rawBody)),
+        modelId: req.modelId,
+        onTextDelta: onTextDelta,
+      );
+    }
+
+    final decoded = jsonDecode(rawBody);
+    if (decoded is! Map<String, dynamic>) {
+      throw const FormatException('Unexpected response structure from Gemini');
+    }
+    final turn = _parseAgentTurnResponse(decoded, req.modelId);
+    if (turn.text.isNotEmpty) {
+      onTextDelta?.call(turn.text);
+    }
+    return turn;
+  }
+
+  Future<AiAgentModelTurn> _consumeGeminiSseStream(
+    Stream<List<int>> byteStream, {
+    required String modelId,
+    void Function(String textDelta)? onTextDelta,
+  }) async {
+    final dataBuffer = StringBuffer();
+    final textBuffer = StringBuffer();
+    final rawParts = <Map<String, dynamic>>[];
+    final toolCalls = <AiAgentToolCall>[];
+    String? role;
+    int? promptTokens;
+    int? outputTokens;
+
+    void processChunkJson(String payload) {
+      final decoded = jsonDecode(payload);
+      if (decoded is! Map) return;
+      final chunk = Map<String, dynamic>.from(decoded);
+
+      final usage = chunk['usageMetadata'];
+      if (usage is Map) {
+        promptTokens =
+            (usage['promptTokenCount'] as num?)?.toInt() ?? promptTokens;
+        outputTokens =
+            (usage['candidatesTokenCount'] as num?)?.toInt() ?? outputTokens;
+      }
+
+      final candidates = chunk['candidates'];
+      if (candidates is! List || candidates.isEmpty) return;
+      final first = candidates.first;
+      if (first is! Map) return;
+      final content = first['content'];
+      if (content is! Map) return;
+
+      role = (content['role'] as String?) ?? role;
+      final parts = content['parts'];
+      if (parts is! List) return;
+
+      for (final rawPart in parts) {
+        if (rawPart is! Map) continue;
+        final part = jsonDecode(jsonEncode(rawPart)) as Map<String, dynamic>;
+        rawParts.add(part);
+
+        if (part['thought'] == true) continue;
+
+        final text = part['text'];
+        if (text is String && text.isNotEmpty) {
+          textBuffer.write(text);
+          onTextDelta?.call(text);
+        }
+
+        final fnCall = part['functionCall'];
+        if (fnCall is Map) {
+          final name = (fnCall['name'] as String?)?.trim() ?? '';
+          if (name.isEmpty) continue;
+          final rawArgs = fnCall['args'];
+          final args = rawArgs is Map
+              ? Map<String, dynamic>.from(rawArgs)
+              : <String, dynamic>{};
+          toolCalls.add(AiAgentToolCall(name: name, arguments: args));
+        }
+      }
+    }
+
+    final lines = byteStream
+        .transform(utf8.decoder)
+        .transform(const LineSplitter());
+    await for (final line in lines) {
+      if (line.isEmpty) {
+        final payload = dataBuffer.toString().trim();
+        dataBuffer.clear();
+        if (payload.isEmpty || payload == '[DONE]') continue;
+        processChunkJson(payload);
+        continue;
+      }
+      if (line.startsWith(':')) continue;
+      if (line.startsWith('data:')) {
+        if (dataBuffer.isNotEmpty) dataBuffer.writeln();
+        dataBuffer.write(line.substring(5).trimLeft());
+      }
+    }
+
+    final trailing = dataBuffer.toString().trim();
+    if (trailing.isNotEmpty && trailing != '[DONE]') {
+      processChunkJson(trailing);
+    }
+
+    return AiAgentModelTurn(
+      text: textBuffer.toString().trim(),
+      toolCalls: toolCalls,
+      rawContent: <String, dynamic>{'role': role ?? 'model', 'parts': rawParts},
+      modelId: modelId,
+      promptTokens: promptTokens,
+      outputTokens: outputTokens,
+    );
+  }
+
+  ({
+    Uri uri,
+    Map<String, String> headers,
+    String modelId,
+    bool thinkingEnabled,
+    Map<String, dynamic> Function({required bool includeThinking}) payload,
+  })
+  _prepareAgentRequest({
+    required List<Map<String, dynamic>> contents,
+    required List<Map<String, dynamic>> functionDeclarations,
+    required String action,
+    String? systemPrompt,
+    String? modelIdOverride,
+    double? temperatureOverride,
+    int? maxOutputTokensOverride,
+    AiThinkingLevel? thinkingLevelOverride,
+    String? apiKeyOverride,
+  }) {
+    final key = (apiKeyOverride ?? _activeApiKey)?.trim();
+    if (key == null || key.isEmpty) {
+      throw StateError('Gemini API key is not configured.');
+    }
+
+    final effectiveModel =
+        (modelIdOverride != null && modelIdOverride.trim().isNotEmpty)
+        ? modelIdOverride.trim()
+        : _config.modelId;
+    final effectiveTemp = (temperatureOverride ?? 0.2)
+        .clamp(0.0, 2.0)
+        .toDouble();
+    final defaultAgentTokens = _config.maxOutputTokens < 4096
+        ? 4096
+        : _config.maxOutputTokens;
+    final effectiveMaxTokens = (maxOutputTokensOverride ?? defaultAgentTokens)
+        .clamp(256, 8192);
+    final effectiveThinking = thinkingLevelOverride ?? _config.thinkingLevel;
+
+    final systemParts = <String>[];
+    if (_config.globalSystemPrompt.trim().isNotEmpty) {
+      systemParts.add(_config.globalSystemPrompt.trim());
+    }
+    if (systemPrompt != null && systemPrompt.trim().isNotEmpty) {
+      systemParts.add(systemPrompt.trim());
+    }
+    final combinedSystem = systemParts.join('\n\n');
+
+    final uri = Uri.parse(
+      '$_baseUrl/models/${Uri.encodeComponent(effectiveModel)}:$action',
+    );
+    final headers = <String, String>{
+      'Content-Type': 'application/json',
+      'x-goog-api-key': key,
+    };
+
+    Map<String, dynamic> buildPayload({required bool includeThinking}) {
+      final generationConfig = <String, dynamic>{
+        'temperature': effectiveTemp,
+        'maxOutputTokens': effectiveMaxTokens,
+      };
+      if (includeThinking && effectiveThinking != AiThinkingLevel.off) {
+        generationConfig['thinkingConfig'] = <String, dynamic>{
+          'thinkingBudget': effectiveThinking.budget,
+        };
+      }
+
+      final payload = <String, dynamic>{
+        'contents': contents,
+        'generationConfig': generationConfig,
+        if (functionDeclarations.isNotEmpty) ...<String, dynamic>{
+          'tools': <Map<String, dynamic>>[
+            <String, dynamic>{'functionDeclarations': functionDeclarations},
+          ],
+          'toolConfig': <String, dynamic>{
+            'functionCallingConfig': <String, dynamic>{'mode': 'AUTO'},
+          },
+        },
+      };
+      if (combinedSystem.isNotEmpty) {
+        payload['systemInstruction'] = <String, dynamic>{
+          'parts': <Map<String, dynamic>>[
+            <String, dynamic>{'text': combinedSystem},
+          ],
+        };
+      }
+      return payload;
+    }
+
+    return (
+      uri: uri,
+      headers: headers,
+      modelId: effectiveModel,
+      thinkingEnabled: effectiveThinking != AiThinkingLevel.off,
+      payload: buildPayload,
+    );
+  }
+
+  AiAgentModelTurn _parseAgentTurnResponse(
+    Map<String, dynamic> decoded,
+    String modelId,
+  ) {
+    final candidates = decoded['candidates'];
+    if (candidates is! List || candidates.isEmpty) {
+      throw const FormatException('Gemini returned no candidates.');
+    }
+    final first = candidates.first;
+    if (first is! Map) {
+      throw const FormatException('Invalid candidate structure from Gemini.');
+    }
+    final firstMap = Map<String, dynamic>.from(first);
+    final rawContentObj = firstMap['content'];
+    if (rawContentObj is! Map) {
+      throw const FormatException('Gemini candidate returned no content.');
+    }
+
+    // Preserve a deep copy of rawContent (including thoughtSignature fields).
+    final rawContent =
+        jsonDecode(jsonEncode(rawContentObj)) as Map<String, dynamic>;
+    final textBuffer = StringBuffer();
+    final toolCalls = <AiAgentToolCall>[];
+
+    final parts = rawContent['parts'];
+    if (parts is List) {
+      for (final part in parts) {
+        if (part is! Map) continue;
+        if (part['thought'] == true) continue;
+
+        final text = part['text'];
+        if (text is String && text.isNotEmpty) {
+          if (textBuffer.isNotEmpty) textBuffer.writeln();
+          textBuffer.write(text);
+        }
+
+        final fnCall = part['functionCall'];
+        if (fnCall is Map) {
+          final name = (fnCall['name'] as String?)?.trim() ?? '';
+          if (name.isEmpty) continue;
+          final rawArgs = fnCall['args'];
+          final args = rawArgs is Map
+              ? Map<String, dynamic>.from(rawArgs)
+              : <String, dynamic>{};
+          toolCalls.add(AiAgentToolCall(name: name, arguments: args));
+        }
+      }
+    }
+
+    final usage = decoded['usageMetadata'];
+    final promptTokens = usage is Map
+        ? (usage['promptTokenCount'] as num?)?.toInt()
+        : null;
+    final outputTokens = usage is Map
+        ? (usage['candidatesTokenCount'] as num?)?.toInt()
+        : null;
+
+    return AiAgentModelTurn(
+      text: textBuffer.toString().trim(),
+      toolCalls: toolCalls,
+      rawContent: rawContent,
+      modelId: modelId,
+      promptTokens: promptTokens,
+      outputTokens: outputTokens,
+    );
   }
 
   AiGenerationResponse _parseGenerateResponse(

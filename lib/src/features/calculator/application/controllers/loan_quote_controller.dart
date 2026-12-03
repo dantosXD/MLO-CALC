@@ -621,10 +621,27 @@ class LoanQuoteController with ChangeNotifier {
 
     if (wasInterestOnly != isInterestOnlyMode &&
         _state.loanAmount != null &&
-        _state.interestRate != null &&
-        _state.termYears != null) {
-      _calculatePayment();
-      return;
+        _state.interestRate != null) {
+      if (_state.termYears != null) {
+        _calculatePayment();
+        return;
+      }
+      if (isInterestOnlyMode) {
+        final ioPayment = DecimalUtils.roundToCents(
+          _state.loanAmount! * (_state.interestRate! / 100 / 12),
+        );
+        _state = _state.copyWith(payment: ioPayment, presentedValue: ioPayment);
+        _unregisterManualInput(_ManualVar.payment);
+        notifyListeners();
+        return;
+      }
+    }
+
+    final activeDisplayPayment = _state.displayPayment;
+    if (activeDisplayPayment != null) {
+      _state = _state.copyWith(
+        presentedValue: DecimalUtils.roundToCents(activeDisplayPayment),
+      );
     }
     notifyListeners();
   }
@@ -898,10 +915,14 @@ class LoanQuoteController with ChangeNotifier {
         notifyListeners();
         return;
       case CalcSuccess(:final value):
-        _state = _state.copyWith(
+        final nextState = _state.copyWith(
           payment: value,
           clearCalculationError: true,
-          presentedValue: value,
+        );
+        _state = nextState.copyWith(
+          presentedValue: DecimalUtils.roundToCents(
+            nextState.displayPayment ?? value,
+          ),
         );
         _unregisterManualInput(_ManualVar.payment);
         _historyController.addQuoteEntry(

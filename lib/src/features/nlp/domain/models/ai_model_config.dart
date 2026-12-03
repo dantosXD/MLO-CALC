@@ -164,6 +164,9 @@ class AiModelConfig {
     this.enablePointsAdvice = true,
     this.enablePayoffMilestones = true,
     this.enableRentVsBuyMemo = true,
+    this.enableAgUiStreaming = true,
+    this.enableA2UiSurfaces = true,
+    this.agUiEndpointUrl = '',
   }) : temperature = temperature < 0.0
            ? 0.0
            : (temperature > 2.0 ? 2.0 : temperature),
@@ -184,6 +187,9 @@ class AiModelConfig {
   final bool enablePointsAdvice;
   final bool enablePayoffMilestones;
   final bool enableRentVsBuyMemo;
+  final bool enableAgUiStreaming;
+  final bool enableA2UiSurfaces;
+  final String agUiEndpointUrl;
 
   AiModelConfig copyWith({
     String? modelId,
@@ -199,6 +205,9 @@ class AiModelConfig {
     bool? enablePointsAdvice,
     bool? enablePayoffMilestones,
     bool? enableRentVsBuyMemo,
+    bool? enableAgUiStreaming,
+    bool? enableA2UiSurfaces,
+    String? agUiEndpointUrl,
   }) {
     final nextModel = modelId?.trim();
     return AiModelConfig(
@@ -218,6 +227,9 @@ class AiModelConfig {
       enablePayoffMilestones:
           enablePayoffMilestones ?? this.enablePayoffMilestones,
       enableRentVsBuyMemo: enableRentVsBuyMemo ?? this.enableRentVsBuyMemo,
+      enableAgUiStreaming: enableAgUiStreaming ?? this.enableAgUiStreaming,
+      enableA2UiSurfaces: enableA2UiSurfaces ?? this.enableA2UiSurfaces,
+      agUiEndpointUrl: agUiEndpointUrl ?? this.agUiEndpointUrl,
     );
   }
 
@@ -235,6 +247,9 @@ class AiModelConfig {
     'enablePointsAdvice': enablePointsAdvice,
     'enablePayoffMilestones': enablePayoffMilestones,
     'enableRentVsBuyMemo': enableRentVsBuyMemo,
+    'enableAgUiStreaming': enableAgUiStreaming,
+    'enableA2UiSurfaces': enableA2UiSurfaces,
+    'agUiEndpointUrl': agUiEndpointUrl,
   };
 
   factory AiModelConfig.fromJson(Map<String, dynamic> json) {
@@ -257,6 +272,9 @@ class AiModelConfig {
       enablePointsAdvice: json['enablePointsAdvice'] as bool? ?? true,
       enablePayoffMilestones: json['enablePayoffMilestones'] as bool? ?? true,
       enableRentVsBuyMemo: json['enableRentVsBuyMemo'] as bool? ?? true,
+      enableAgUiStreaming: json['enableAgUiStreaming'] as bool? ?? true,
+      enableA2UiSurfaces: json['enableA2UiSurfaces'] as bool? ?? true,
+      agUiEndpointUrl: (json['agUiEndpointUrl'] as String?)?.trim() ?? '',
     );
   }
 
@@ -276,7 +294,10 @@ class AiModelConfig {
             other.enableDtiAdvice == enableDtiAdvice &&
             other.enablePointsAdvice == enablePointsAdvice &&
             other.enablePayoffMilestones == enablePayoffMilestones &&
-            other.enableRentVsBuyMemo == enableRentVsBuyMemo);
+            other.enableRentVsBuyMemo == enableRentVsBuyMemo &&
+            other.enableAgUiStreaming == enableAgUiStreaming &&
+            other.enableA2UiSurfaces == enableA2UiSurfaces &&
+            other.agUiEndpointUrl == agUiEndpointUrl);
   }
 
   @override
@@ -294,6 +315,9 @@ class AiModelConfig {
     enablePointsAdvice,
     enablePayoffMilestones,
     enableRentVsBuyMemo,
+    enableAgUiStreaming,
+    enableA2UiSurfaces,
+    agUiEndpointUrl,
   );
 }
 
