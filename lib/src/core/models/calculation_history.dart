@@ -3,6 +3,7 @@ library;
 
 import 'dart:convert';
 
+import 'package:loan_ranger/src/core/utils/decimal_utils.dart';
 import 'package:loan_ranger/src/core/utils/formatters.dart';
 import 'package:uuid/uuid.dart';
 
@@ -556,6 +557,379 @@ class CalculationEntry {
         termYears != null &&
         monthlyPayment != null;
   }
+
+  /// Calculator output values for display and quick clipboard copy.
+  List<CalculationCopyField> get outputFields {
+    final fields = <CalculationCopyField>[];
+    switch (type) {
+      case CalculationEntryType.payment:
+        final pmt = results.payment ?? inputs.payment;
+        if (_isValidNumber(pmt)) {
+          fields.add(_paymentField('payment', 'Payment', pmt!, isOutput: true));
+        }
+        final hasEscrow =
+            (propertyTax ?? 0) > 0 ||
+            (homeInsurance ?? 0) > 0 ||
+            (mortgageInsurance ?? 0) > 0 ||
+            (monthlyExpenses ?? 0) > 0;
+        final piti = pitiPayment;
+        if (hasEscrow && _isValidNumber(piti)) {
+          fields.add(
+            _paymentField('piti', 'Total PITI', piti!, isOutput: true),
+          );
+        }
+        break;
+      case CalculationEntryType.loanAmount:
+        final loan = results.loanAmount ?? inputs.loanAmount;
+        if (_isValidNumber(loan)) {
+          fields.add(
+            _moneyField('loanAmount', 'Loan Amount', loan!, isOutput: true),
+          );
+        }
+        break;
+      case CalculationEntryType.term:
+        final term = results.termYears ?? inputs.termYears;
+        if (_isValidNumber(term)) {
+          fields.add(_termField(term!, isOutput: true));
+        }
+        break;
+      case CalculationEntryType.interestRate:
+        final rate = results.interestRate ?? inputs.interestRate;
+        if (_isValidNumber(rate)) {
+          fields.add(_rateField(rate!, label: 'Interest Rate', isOutput: true));
+        }
+        break;
+      case CalculationEntryType.qualification:
+        final maxLoan =
+            results.maxLoanAmount ?? results.loanAmount ?? inputs.loanAmount;
+        if (_isValidNumber(maxLoan)) {
+          fields.add(
+            _moneyField('maxLoanAmount', 'Max Loan', maxLoan!, isOutput: true),
+          );
+        }
+        final pi = results.monthlyPiPayment ?? results.payment;
+        if (_isValidNumber(pi)) {
+          fields.add(
+            _paymentField(
+              'monthlyPiPayment',
+              'Monthly P&I',
+              pi!,
+              isOutput: true,
+            ),
+          );
+        }
+        break;
+    }
+    return List.unmodifiable(fields);
+  }
+
+  /// Calculator input values for display and quick clipboard copy.
+  List<CalculationCopyField> get inputFields {
+    final fields = <CalculationCopyField>[];
+
+    if (type == CalculationEntryType.qualification) {
+      if (_isValidNumber(inputs.annualIncome)) {
+        final v = inputs.annualIncome!;
+        fields.add(
+          CalculationCopyField(
+            key: 'annualIncome',
+            label: 'Income',
+            displayValue: '${_moneyText(v)}/yr',
+            copyValue: _rawNumber(v, decimals: 2),
+            formattedCopyValue: _moneyText(v),
+            isOutput: false,
+          ),
+        );
+      }
+      if (_isValidNumber(inputs.monthlyDebt) && inputs.monthlyDebt! >= 0) {
+        final v = inputs.monthlyDebt!;
+        fields.add(
+          CalculationCopyField(
+            key: 'monthlyDebt',
+            label: 'Monthly Debt',
+            displayValue: '${_moneyText(v)}/mo',
+            copyValue: _rawNumber(v, decimals: 2),
+            formattedCopyValue: _moneyText(v),
+            isOutput: false,
+          ),
+        );
+      }
+      if (_isValidNumber(inputs.interestRate)) {
+        fields.add(_rateField(inputs.interestRate!, isOutput: false));
+      }
+      if (_isValidNumber(inputs.termYears)) {
+        fields.add(_termField(inputs.termYears!, isOutput: false));
+      }
+    } else {
+      if (type != CalculationEntryType.loanAmount &&
+          _isValidNumber(inputs.loanAmount)) {
+        fields.add(
+          _moneyField(
+            'loanAmount',
+            'Loan Amount',
+            inputs.loanAmount!,
+            isOutput: false,
+          ),
+        );
+      }
+      if (type != CalculationEntryType.payment &&
+          _isValidNumber(inputs.payment)) {
+        fields.add(
+          _paymentField('payment', 'Payment', inputs.payment!, isOutput: false),
+        );
+      }
+      if (type != CalculationEntryType.interestRate &&
+          _isValidNumber(inputs.interestRate)) {
+        fields.add(_rateField(inputs.interestRate!, isOutput: false));
+      }
+      if (type != CalculationEntryType.term &&
+          _isValidNumber(inputs.termYears)) {
+        fields.add(_termField(inputs.termYears!, isOutput: false));
+      }
+    }
+
+    if (_isValidNumber(inputs.price) && inputs.price! > 0) {
+      fields.add(_moneyField('price', 'Price', inputs.price!, isOutput: false));
+    }
+    if (_isValidNumber(inputs.downPayment) && inputs.downPayment! >= 0) {
+      fields.add(_downPaymentField(inputs.downPayment!, inputs.price));
+    }
+    if (_isValidNumber(inputs.propertyTax) && inputs.propertyTax! > 0) {
+      fields.add(_annualEscrowField('propertyTax', 'Tax', inputs.propertyTax!));
+    }
+    if (_isValidNumber(inputs.homeInsurance) && inputs.homeInsurance! > 0) {
+      fields.add(
+        _annualEscrowField('homeInsurance', 'Ins', inputs.homeInsurance!),
+      );
+    }
+    if (_isValidNumber(inputs.mortgageInsurance) &&
+        inputs.mortgageInsurance! > 0) {
+      fields.add(
+        _annualEscrowField(
+          'mortgageInsurance',
+          'PMI',
+          inputs.mortgageInsurance!,
+        ),
+      );
+    }
+    if (_isValidNumber(inputs.monthlyExpenses) && inputs.monthlyExpenses! > 0) {
+      final v = inputs.monthlyExpenses!;
+      fields.add(
+        CalculationCopyField(
+          key: 'monthlyExpenses',
+          label: 'HOA',
+          displayValue: '${_moneyText(v)}/mo',
+          copyValue: _rawNumber(v, decimals: 2),
+          formattedCopyValue: _moneyText(v),
+          isOutput: false,
+        ),
+      );
+    }
+
+    return List.unmodifiable(fields);
+  }
+
+  /// Human-readable multi-line breakdown of output, inputs, and optional notes.
+  String toCopySummary() {
+    final lines = <String>[title];
+    final outputs = outputFields;
+    final inputsList = inputFields;
+    if (outputs.isNotEmpty) {
+      lines.add('Output:');
+      for (final field in outputs) {
+        lines.add('- ${field.label}: ${field.displayValue}');
+      }
+    }
+    if (inputsList.isNotEmpty) {
+      lines.add('Inputs:');
+      for (final field in inputsList) {
+        lines.add('- ${field.label}: ${field.displayValue}');
+      }
+    }
+    final trimmedNotes = notes?.trim();
+    if (trimmedNotes != null && trimmedNotes.isNotEmpty) {
+      lines.add('Notes: $trimmedNotes');
+    }
+    return lines.join('\n');
+  }
+}
+
+/// A single input or output value on a [CalculationEntry] ready for display
+/// and one-tap clipboard copying.
+class CalculationCopyField {
+  const CalculationCopyField({
+    required this.key,
+    required this.label,
+    required this.displayValue,
+    required this.copyValue,
+    required this.formattedCopyValue,
+    required this.isOutput,
+  });
+
+  final String key;
+  final String label;
+  final String displayValue;
+  final String copyValue;
+  final String formattedCopyValue;
+  final bool isOutput;
+}
+
+bool _isValidNumber(double? value) => value != null && value.isFinite;
+
+bool _hasCents(double value) {
+  final rounded = DecimalUtils.roundToCents(value);
+  return rounded != rounded.truncateToDouble();
+}
+
+String _moneyText(double value, {bool forceDecimals = false}) {
+  final rounded = DecimalUtils.roundToCents(value);
+  return CurrencyFormatter.formatCurrency(
+    rounded,
+    showDecimals: forceDecimals || _hasCents(rounded),
+  );
+}
+
+String _rawNumber(
+  double value, {
+  required int decimals,
+  bool trimTrailingZeros = false,
+}) {
+  final rounded = DecimalUtils.roundToDecimal(value, decimals);
+  final normalized = rounded == 0 ? 0.0 : rounded;
+  if (!trimTrailingZeros) {
+    return normalized == normalized.truncateToDouble()
+        ? normalized.toStringAsFixed(0)
+        : normalized.toStringAsFixed(decimals);
+  }
+  final fixed = normalized.toStringAsFixed(decimals);
+  if (!fixed.contains('.')) return fixed;
+  return fixed.replaceAll(RegExp(r'0+$'), '').replaceAll(RegExp(r'\.$'), '');
+}
+
+CalculationCopyField _moneyField(
+  String key,
+  String label,
+  double value, {
+  required bool isOutput,
+}) {
+  final formatted = _moneyText(value);
+  return CalculationCopyField(
+    key: key,
+    label: label,
+    displayValue: formatted,
+    copyValue: _rawNumber(value, decimals: 2),
+    formattedCopyValue: formatted,
+    isOutput: isOutput,
+  );
+}
+
+CalculationCopyField _paymentField(
+  String key,
+  String label,
+  double value, {
+  required bool isOutput,
+}) {
+  final formatted = _moneyText(value, forceDecimals: true);
+  return CalculationCopyField(
+    key: key,
+    label: label,
+    displayValue: '$formatted/mo',
+    copyValue: _rawNumber(value, decimals: 2),
+    formattedCopyValue: formatted,
+    isOutput: isOutput,
+  );
+}
+
+CalculationCopyField _rateField(
+  double value, {
+  String label = 'Rate',
+  required bool isOutput,
+}) {
+  final formatted = CurrencyFormatter.formatPercent(value, decimals: 3);
+  return CalculationCopyField(
+    key: 'interestRate',
+    label: label,
+    displayValue: formatted,
+    copyValue: _rawNumber(value, decimals: 3, trimTrailingZeros: true),
+    formattedCopyValue: formatted,
+    isOutput: isOutput,
+  );
+}
+
+CalculationCopyField _termField(double value, {required bool isOutput}) {
+  final formatted = CurrencyFormatter.formatYears(value);
+  return CalculationCopyField(
+    key: 'termYears',
+    label: 'Term',
+    displayValue: formatted,
+    copyValue: _rawNumber(value, decimals: 2, trimTrailingZeros: true),
+    formattedCopyValue: formatted,
+    isOutput: isOutput,
+  );
+}
+
+CalculationCopyField _annualEscrowField(
+  String key,
+  String label,
+  double value,
+) {
+  final formatted = _moneyText(value);
+  return CalculationCopyField(
+    key: key,
+    label: label,
+    displayValue: '$formatted/yr',
+    copyValue: _rawNumber(value, decimals: 2),
+    formattedCopyValue: formatted,
+    isOutput: false,
+  );
+}
+
+CalculationCopyField _downPaymentField(double downPayment, double? price) {
+  final hasPrice = _isValidNumber(price) && price! > 0;
+  if (downPayment < 100) {
+    final pctRaw = _rawNumber(
+      downPayment,
+      decimals: 2,
+      trimTrailingZeros: true,
+    );
+    if (hasPrice) {
+      final dollars = price * (downPayment / 100);
+      final formattedDollars = _moneyText(dollars);
+      return CalculationCopyField(
+        key: 'downPayment',
+        label: 'Down Pmt',
+        displayValue: '$formattedDollars ($pctRaw%)',
+        copyValue: _rawNumber(dollars, decimals: 2),
+        formattedCopyValue: formattedDollars,
+        isOutput: false,
+      );
+    }
+    final formattedPct = CurrencyFormatter.formatPercent(
+      downPayment,
+      decimals: 2,
+    );
+    return CalculationCopyField(
+      key: 'downPayment',
+      label: 'Down Pmt',
+      displayValue: formattedPct,
+      copyValue: pctRaw,
+      formattedCopyValue: formattedPct,
+      isOutput: false,
+    );
+  }
+
+  final formattedDollars = _moneyText(downPayment);
+  final display = hasPrice
+      ? '$formattedDollars (${_rawNumber((downPayment / price) * 100, decimals: 2, trimTrailingZeros: true)}%)'
+      : formattedDollars;
+  return CalculationCopyField(
+    key: 'downPayment',
+    label: 'Down Pmt',
+    displayValue: display,
+    copyValue: _rawNumber(downPayment, decimals: 2),
+    formattedCopyValue: formattedDollars,
+    isOutput: false,
+  );
 }
 
 /// Manages calculation history storage and retrieval
